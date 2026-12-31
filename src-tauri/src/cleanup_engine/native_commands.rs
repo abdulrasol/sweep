@@ -473,10 +473,7 @@ pub(super) fn valid_ollama_model(name: &str) -> bool {
             return false;
         }
     }
-    if name.contains("..") || name.contains("//") {
-        return false;
-    }
-    true
+    !name.contains("..") && !name.contains("//")
 }
 
 pub(super) fn manifest_path(models_dir: &Path, name: &str) -> Option<PathBuf> {

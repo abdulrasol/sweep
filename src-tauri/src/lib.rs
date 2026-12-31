@@ -200,7 +200,8 @@ async fn register_map_items(
     paths: Vec<String>,
 ) -> Result<Vec<CleanupItem>, String> {
     let base = search_base(&base)?;
-    let base_canonical = std::fs::canonicalize(&base).map_err(|e| format!("Cannot read the folder: {e}"))?;
+    let base_canonical =
+        std::fs::canonicalize(&base).map_err(|e| format!("Cannot read the folder: {e}"))?;
 
     let found = tauri::async_runtime::spawn_blocking(move || {
         paths
@@ -446,7 +447,10 @@ async fn cleanup_item(
 #[tauri::command]
 fn get_history(app: tauri::AppHandle) -> Result<history::HistorySummary, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    Ok(history::summarize(&history::load(&dir), history::now_secs()))
+    Ok(history::summarize(
+        &history::load(&dir),
+        history::now_secs(),
+    ))
 }
 
 #[tauri::command]

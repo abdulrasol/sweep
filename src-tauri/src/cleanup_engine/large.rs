@@ -302,10 +302,11 @@ pub fn map_item(path: &Path, size: u64) -> Option<ScannedItem> {
     if meta.is_dir() {
         let kind = kind_for(path);
         scanned.item.file_type = "Folder".to_string();
-        scanned.item.description = scanned
-            .item
-            .description
-            .replacen(&format!("{kind} file."), "Folder.", 1);
+        scanned.item.description =
+            scanned
+                .item
+                .description
+                .replacen(&format!("{kind} file."), "Folder.", 1);
     }
     Some(scanned)
 }
@@ -446,8 +447,8 @@ mod tests {
             cancelled: &cancel,
             progress: &progress,
         };
-        let items = find_large_files_with_limit(d.path(), MIN, MAX_RESULTS, &ignore, &hooks)
-            .unwrap();
+        let items =
+            find_large_files_with_limit(d.path(), MIN, MAX_RESULTS, &ignore, &hooks).unwrap();
         assert_eq!(names(&items), vec!["shown.bin"]);
     }
 

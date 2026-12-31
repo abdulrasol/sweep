@@ -157,7 +157,11 @@ pub enum ScanProgress {
     /// The project walker is looking at this directory.
     Path { path: String },
     /// Sizes are being measured; `done` of `total` items, `bytes` so far.
-    Measuring { done: usize, total: usize, bytes: u64 },
+    Measuring {
+        done: usize,
+        total: usize,
+        bytes: u64,
+    },
 }
 
 /// Cancellation and progress callbacks for `scan_directory_with`.
@@ -2034,14 +2038,7 @@ fn collect_projects(
     let found = Mutex::new(Vec::new());
     let last_path = Mutex::new(None::<Instant>);
     walk_projects(
-        base,
-        0,
-        max_depth,
-        &rules,
-        is_ignored,
-        hooks,
-        &found,
-        &last_path,
+        base, 0, max_depth, &rules, is_ignored, hooks, &found, &last_path,
     );
 
     // Tasks finish in any order; sort so the candidates (and therefore the
@@ -2152,7 +2149,10 @@ fn walk_projects(
         }
     }
     if !local.is_empty() {
-        found.lock().unwrap_or_else(|e| e.into_inner()).extend(local);
+        found
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(local);
     }
 
     children.par_iter().for_each(|child| {
@@ -3264,9 +3264,8 @@ mod tests {
         let protected = protected_paths(&root.join("home"));
 
         let dest = fake.join("huge.mov");
-        let trasher = |p: &Path| -> Result<(), String> {
-            fs::rename(p, &dest).map_err(|e| e.to_string())
-        };
+        let trasher =
+            |p: &Path| -> Result<(), String> { fs::rename(p, &dest).map_err(|e| e.to_string()) };
         // Above the size limit that makes Trash mode delete for good.
         let item = item_with(&file, "Large File", TRASH_MAX_BYTES + 1);
         let trashed =
@@ -3890,7 +3889,10 @@ mod tests {
             ("Jan/data/llamacpp/models/llama3", "llama3"),
             ("Jan/data/llamacpp/models/org/repo", "org/repo"),
             ("Jan/data/llamacpp/models/local-only", "local-only"),
-            ("Jan/data/mlx/models/mlx-community/Qwen", "mlx-community/Qwen"),
+            (
+                "Jan/data/mlx/models/mlx-community/Qwen",
+                "mlx-community/Qwen",
+            ),
         ] {
             let item = find(&r, suffix).unwrap_or_else(|| panic!("missing {suffix}"));
             assert_eq!(item.item.file_type, "Jan Models", "{suffix}");
@@ -4912,7 +4914,9 @@ mod tests {
             .any(|p| p.ends_with("Library/Application Support/JetBrains")));
         let app_support_item =
             scanned(&home.join("Library/Application Support/JetBrains/IntelliJIdea2023.1"));
-        assert!(delete_permanently(&app_support_item, std::slice::from_ref(&home), &protected).is_err());
+        assert!(
+            delete_permanently(&app_support_item, std::slice::from_ref(&home), &protected).is_err()
+        );
     }
 
     #[test]
@@ -6057,7 +6061,10 @@ rm -f "{blob_str}""#
         let d = TempDir::new().unwrap();
         let home = d.path().join("__home");
         write(&home.join(".m2/repository/org/apache/x/a.jar"), 5000);
-        write(&home.join("Library/Caches/org.swift.swiftpm/objects/x"), 5000);
+        write(
+            &home.join("Library/Caches/org.swift.swiftpm/objects/x"),
+            5000,
+        );
         write(&home.join("Library/org.swift.swiftpm/registries/x"), 5000);
         write(&home.join("Library/Caches/deno/deps/x"), 5000);
         write(&home.join(".terraform.d/plugin-cache/registry/x"), 5000);
@@ -6075,10 +6082,7 @@ rm -f "{blob_str}""#
             find(&r, "Library/org.swift.swiftpm").unwrap().item.status,
             Review
         );
-        assert_eq!(
-            find(&r, "Library/Caches/deno").unwrap().item.status,
-            Safe
-        );
+        assert_eq!(find(&r, "Library/Caches/deno").unwrap().item.status, Safe);
         assert_eq!(
             find(&r, ".terraform.d/plugin-cache").unwrap().item.status,
             Safe
@@ -6170,7 +6174,10 @@ rm -f "{blob_str}""#
         write(&home.join("Library/org.swift.swiftpm/registries/x"), 10);
 
         let cands = global_candidates(d.path(), &["xcode"]);
-        for suffix in ["Library/Caches/org.swift.swiftpm", "Library/org.swift.swiftpm"] {
+        for suffix in [
+            "Library/Caches/org.swift.swiftpm",
+            "Library/org.swift.swiftpm",
+        ] {
             assert_eq!(
                 global_candidate(&cands, suffix).blocked_if_running,
                 vec!["Xcode", "swift-build", "swift"]
@@ -6223,10 +6230,7 @@ rm -f "{blob_str}""#
             "Notion GPU Cache",
         ),
         ("Library/Caches/notion.id", "Notion App Cache"),
-        (
-            "Library/Application Support/Postman/Cache",
-            "Postman Cache",
-        ),
+        ("Library/Application Support/Postman/Cache", "Postman Cache"),
         (
             "Library/Application Support/Postman/Code Cache",
             "Postman Code Cache",
@@ -6612,7 +6616,10 @@ rm -f "{blob_str}""#
         let flag = AtomicBool::new(false);
         let cancelled = || flag.load(Ordering::Relaxed);
         let progress = |event: ScanProgress| {
-            if matches!(event, ScanProgress::Path { .. } | ScanProgress::Measuring { .. }) {
+            if matches!(
+                event,
+                ScanProgress::Path { .. } | ScanProgress::Measuring { .. }
+            ) {
                 flag.store(true, Ordering::Relaxed);
             }
         };
@@ -6689,9 +6696,7 @@ rm -f "{blob_str}""#
         assert_eq!(project_items.len(), 2, "{}", paths(&r).join("\n"));
         let first = project_items[0].item.last_active;
         assert!(first.is_some(), "project activity was not detected");
-        assert!(project_items
-            .iter()
-            .all(|i| i.item.last_active == first));
+        assert!(project_items.iter().all(|i| i.item.last_active == first));
 
         let global = find(&r, "Trae/pending").expect("Trae pending item");
         assert_eq!(global.item.last_active, None);
@@ -6760,7 +6765,10 @@ rm -f "{blob_str}""#
         let only_a = root.join("a");
         let serial_a = usage_serial(&only_a, &|| false).finish();
         assert_eq!(disk_usage_cancellable(&only_a, &|| false), serial_a);
-        assert!(serial_a < 40_000, "the hard link was counted without its twin");
+        assert!(
+            serial_a < 40_000,
+            "the hard link was counted without its twin"
+        );
     }
 
     #[cfg(unix)]
@@ -6789,7 +6797,10 @@ rm -f "{blob_str}""#
             usage_serial(&file, &|| false).finish()
         );
         assert!(disk_usage_cancellable(&file, &|| false) > 0);
-        assert_eq!(disk_usage_cancellable(&d.path().join("missing"), &|| false), 0);
+        assert_eq!(
+            disk_usage_cancellable(&d.path().join("missing"), &|| false),
+            0
+        );
     }
 
     #[test]
@@ -6944,7 +6955,10 @@ rm -f "{blob_str}""#
 
         let first = walk_project_candidates(d.path(), ALL_PROJECT_MODULES, None);
         for _ in 0..4 {
-            assert_eq!(walk_project_candidates(d.path(), ALL_PROJECT_MODULES, None), first);
+            assert_eq!(
+                walk_project_candidates(d.path(), ALL_PROJECT_MODULES, None),
+                first
+            );
         }
     }
 
@@ -7056,10 +7070,7 @@ rm -f "{blob_str}""#
         let env = Env {
             home: home.path().to_path_buf(),
         };
-        let modules: Vec<String> = PROJECT_RULES
-            .iter()
-            .map(|r| r.module.to_string())
-            .collect();
+        let modules: Vec<String> = PROJECT_RULES.iter().map(|r| r.module.to_string()).collect();
         // Phase events are timestamped relative to the start of the current run.
         let phases: Mutex<Vec<(String, Duration)>> = Mutex::new(Vec::new());
         let run_start = Mutex::new(Instant::now());
@@ -7103,8 +7114,14 @@ rm -f "{blob_str}""#
             let measure = at("Measuring sizes").unwrap_or_default();
             println!("  phases (run {run}):");
             println!("    Checking installed tools: {tools:?} (ends at {search:?})");
-            println!("    Searching your projects:  {search:?} -> {measure:?} = {:?}", measure.saturating_sub(search));
-            println!("    Measuring sizes:         {measure:?} -> end = {:?}", total.saturating_sub(measure));
+            println!(
+                "    Searching your projects:  {search:?} -> {measure:?} = {:?}",
+                measure.saturating_sub(search)
+            );
+            println!(
+                "    Measuring sizes:         {measure:?} -> end = {:?}",
+                total.saturating_sub(measure)
+            );
             println!("    total: {total:?}");
             for (label, dt) in pts.iter() {
                 println!("      mark {label} at {dt:?}");
@@ -7133,10 +7150,7 @@ rm -f "{blob_str}""#
         let base = PathBuf::from(dir);
         // Fresh temp home, so no global rule can ever match.
         let _home = TempDir::new().unwrap();
-        let modules: Vec<String> = PROJECT_RULES
-            .iter()
-            .map(|r| r.module.to_string())
-            .collect();
+        let modules: Vec<String> = PROJECT_RULES.iter().map(|r| r.module.to_string()).collect();
         let enabled_set: HashSet<&str> = modules.iter().map(String::as_str).collect();
 
         fn progress_dummy(_: ScanProgress) {}
@@ -7208,12 +7222,7 @@ rm -f "{blob_str}""#
         // the part that cannot be avoided by any algorithm.
         let floor_start = Instant::now();
         let mut floor_entries = 0usize;
-        fn enumerate(
-            dir: &Path,
-            depth: usize,
-            max_depth: usize,
-            entries: &mut usize,
-        ) {
+        fn enumerate(dir: &Path, depth: usize, max_depth: usize, entries: &mut usize) {
             let Ok(read_dir) = fs::read_dir(dir) else {
                 return;
             };
@@ -7396,7 +7405,9 @@ rm -f "{blob_str}""#
 
         let total_bytes: u64 = slowest.iter().map(|(b, _, _)| b).sum();
         println!("bench project phases counts:");
-        println!("  directories the walk reads: {dirs_total} (skipped by SKIP_DIRS: {dirs_skipped})");
+        println!(
+            "  directories the walk reads: {dirs_total} (skipped by SKIP_DIRS: {dirs_skipped})"
+        );
         println!(
             "  walk floor (sequential read_dir + name sets only): {floor_elapsed:?} over {floor_entries} entries"
         );

@@ -277,10 +277,7 @@ fn is_jan_unfinished(dir: &Path) -> bool {
     };
     entries.flatten().any(|entry| {
         entry.file_type().map(|t| t.is_file()).unwrap_or(false)
-            && entry
-                .file_name()
-                .to_string_lossy()
-                .ends_with(".gguf.tmp")
+            && entry.file_name().to_string_lossy().ends_with(".gguf.tmp")
     })
 }
 
