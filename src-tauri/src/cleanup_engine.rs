@@ -1,7 +1,8 @@
 //! Sweep cleanup engine.
 //!
 //! Safety model (see CLAUDE.md, section 3):
-//! - Project targets are only reported when they contain no git-tracked files.
+//! - Project targets are only reported when they contain no git-tracked files, and
+//!   git is asked again before removal. A repository that cannot be read is refused.
 //! - Directories carrying a valid `CACHEDIR.TAG` are treated as safe caches.
 //! - Deletion goes through `delete_path`, which re-validates the canonical path
 //!   against a fixed deny-list and the roots the scan was allowed to touch.
@@ -96,6 +97,8 @@ pub struct ScannedItem {
     pub canonical: PathBuf,
     pub blocked_if_running: Vec<&'static str>,
     pub action: Action,
+    /// Found inside a project, so git is asked again right before removal (PLAN 0.12).
+    pub in_project: bool,
 }
 
 /// How an item is removed.
@@ -157,7 +160,11 @@ pub enum ScanProgress {
     /// The project walker is looking at this directory.
     Path { path: String },
     /// Sizes are being measured; `done` of `total` items, `bytes` so far.
-    Measuring { done: usize, total: usize, bytes: u64 },
+    Measuring {
+        done: usize,
+        total: usize,
+        bytes: u64,
+    },
 }
 
 /// Cancellation and progress callbacks for `scan_directory_with`.
@@ -1617,6 +1624,24 @@ const SKIP_DIRS: &[&str] = &[
     ".Trash",
 ];
 
+/// Folders under home that hold installed tools and downloaded sources, not the
+/// user's projects (PLAN 0.11). Hidden folders directly under home are skipped too.
+const HOME_TOOL_DIRS: &[&str] = &["go/pkg"];
+
+/// System folders a walk that starts at `/` never enters (PLAN 0.11).
+const SYSTEM_DIRS: &[&str] = &[
+    "/Applications",
+    "/Library",
+    "/System",
+    "/bin",
+    "/etc",
+    "/opt",
+    "/private",
+    "/sbin",
+    "/usr",
+    "/var",
+];
+
 /// Default depth of the project walk (PLAN 3.4). User choices are clamped to
 /// `MIN_DEPTH..=MAX_DEPTH`.
 const MAX_DEPTH: usize = 8;
@@ -1785,6 +1810,7 @@ pub fn scan_directory_with_options(
     });
     collect_projects(
         base_path,
+        &env.home,
         &enabled,
         &is_ignored,
         &mut candidates,
@@ -1890,6 +1916,7 @@ pub fn scan_directory_with_options(
                 canonical,
                 blocked_if_running: c.blocked_if_running,
                 action: c.action,
+                in_project: c.project_root.is_some(),
             })
         })
         .collect();
@@ -2015,8 +2042,56 @@ fn describe_global(rule: &GlobalRule) -> String {
     }
 }
 
+/// Decides which folders are installed software instead of projects (PLAN 0.11).
+/// Their `node_modules` or `dist` is the program itself: no build brings it back.
+struct InstalledSoftware {
+    /// The home folder as the walk spells it; `None` when it is not below the scan root.
+    home: Option<PathBuf>,
+}
+
+impl InstalledSoftware {
+    fn new(base: &Path, home: &Path) -> Self {
+        let canonical = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let home = canonical(home)
+            .strip_prefix(canonical(base))
+            .ok()
+            .map(|rel| base.components().chain(rel.components()).collect());
+        InstalledSoftware { home }
+    }
+
+    /// True when the walk must not enter `path`. Only folders below the scan root are
+    /// asked about, so a tool folder the user picks as the root is still scanned.
+    fn contains(&self, path: &Path) -> bool {
+        if is_app_bundle(path) || SYSTEM_DIRS.iter().any(|d| path == Path::new(d)) {
+            return true;
+        }
+        let Some(rel) = self
+            .home
+            .as_ref()
+            .and_then(|home| path.strip_prefix(home).ok())
+        else {
+            return false;
+        };
+        let mut parts = rel.components();
+        let (Some(first), None) = (parts.next(), parts.next()) else {
+            return HOME_TOOL_DIRS.iter().any(|d| rel == Path::new(d));
+        };
+        let name = first.as_os_str().to_string_lossy();
+        name.starts_with('.') || native_commands::CONDA_ROOTS.contains(&name.as_ref())
+    }
+}
+
+/// A macOS application: `Name.app` with a `Contents` folder. A project folder that is
+/// merely named `todo.app` does not count.
+fn is_app_bundle(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        && is_real_dir(&path.join("Contents"))
+}
+
 fn collect_projects(
     base: &Path,
+    home: &Path,
     enabled: &HashSet<&str>,
     is_ignored: &(dyn Fn(&Path) -> bool + Sync),
     out: &mut Vec<Candidate>,
@@ -2031,17 +2106,16 @@ fn collect_projects(
         return;
     }
 
+    // Nothing inside an application is a project, even when the scan starts there.
+    if fs::canonicalize(base).is_ok_and(|b| b.ancestors().any(is_app_bundle)) {
+        return;
+    }
+    let installed = InstalledSoftware::new(base, home);
+
     let found = Mutex::new(Vec::new());
     let last_path = Mutex::new(None::<Instant>);
     walk_projects(
-        base,
-        0,
-        max_depth,
-        &rules,
-        is_ignored,
-        hooks,
-        &found,
-        &last_path,
+        base, 0, max_depth, &rules, &installed, is_ignored, hooks, &found, &last_path,
     );
 
     // Tasks finish in any order; sort so the candidates (and therefore the
@@ -2064,6 +2138,7 @@ fn walk_projects(
     depth: usize,
     max_depth: usize,
     rules: &[&ProjectRule],
+    installed: &InstalledSoftware,
     is_ignored: &(dyn Fn(&Path) -> bool + Sync),
     hooks: &ScanHooks<'_>,
     found: &Mutex<Vec<Candidate>>,
@@ -2101,6 +2176,7 @@ fn walk_projects(
             && entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
             && !SKIP_DIRS.contains(&name.to_string_lossy().as_ref())
             && !is_ignored(&entry.path())
+            && !installed.contains(&entry.path())
         {
             children.push(entry.path());
         }
@@ -2152,7 +2228,10 @@ fn walk_projects(
         }
     }
     if !local.is_empty() {
-        found.lock().unwrap_or_else(|e| e.into_inner()).extend(local);
+        found
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(local);
     }
 
     children.par_iter().for_each(|child| {
@@ -2161,6 +2240,7 @@ fn walk_projects(
             depth + 1,
             max_depth,
             rules,
+            installed,
             is_ignored,
             hooks,
             found,
@@ -2195,28 +2275,59 @@ pub(super) fn is_real_dir(p: &Path) -> bool {
     fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
 }
 
-/// Drop project candidates that contain git-tracked files (PLAN 0.3).
+/// Drop project candidates that contain git-tracked files (PLAN 0.3), and the ones
+/// whose repository cannot be read (PLAN 0.12).
 fn drop_git_tracked(candidates: Vec<Candidate>) -> Vec<Candidate> {
-    let mut repos: HashMap<PathBuf, Option<(PathBuf, Vec<String>)>> = HashMap::new();
+    let mut repos: HashMap<PathBuf, GitIndex> = HashMap::new();
     candidates
         .into_iter()
-        .filter(|c| {
-            let Some(root) = &c.project_root else {
-                return true;
-            };
-            let entry = repos
-                .entry(root.clone())
-                .or_insert_with(|| load_repo_index(root));
-            match entry {
-                None => true,
-                Some((workdir, tracked)) => !contains_tracked(workdir, tracked, &c.path),
-            }
-        })
+        .filter(|c| c.project_root.is_none() || git_refusal(&c.path, &mut repos).is_none())
         .collect()
 }
 
-fn load_repo_index(project_root: &Path) -> Option<(PathBuf, Vec<String>)> {
-    let repo = git2::Repository::discover(project_root).ok()?;
+/// What git knows about one repository.
+enum GitIndex {
+    /// The repository exists but its index cannot be read (damaged, or a format
+    /// libgit2 does not support, such as a split or sparse index).
+    Unreadable,
+    /// Tracked paths, sorted and relative to `workdir`.
+    Tracked {
+        workdir: PathBuf,
+        paths: Vec<String>,
+    },
+}
+
+/// Why git forbids removing the project folder or file `path`, or `None` when it may go.
+/// `repos` caches each repository's index by its folder.
+///
+/// Anything that cannot be checked is refused: not knowing whether a file is tracked
+/// must never read as "not tracked".
+fn git_refusal(path: &Path, repos: &mut HashMap<PathBuf, GitIndex>) -> Option<&'static str> {
+    const UNREADABLE: &str = "belongs to a git repository Sweep cannot read";
+    let has_git = |dir: &Path| fs::symlink_metadata(dir.join(".git")).is_ok();
+
+    // The target is a clone or a worktree of its own, e.g. a `gh-pages` checkout in `dist`.
+    // Repositories deeper inside (CMake's `build/_deps/*-src`) are downloads and may go.
+    if has_git(path) {
+        return Some("is a git repository of its own");
+    }
+    let Some(parent) = path.parent().and_then(|p| fs::canonicalize(p).ok()) else {
+        return Some(UNREADABLE);
+    };
+    let repo_dir = parent.ancestors().find(|dir| has_git(dir))?;
+    let index = repos
+        .entry(repo_dir.to_path_buf())
+        .or_insert_with(|| read_git_index(repo_dir).unwrap_or(GitIndex::Unreadable));
+    match index {
+        GitIndex::Unreadable => Some(UNREADABLE),
+        GitIndex::Tracked { workdir, paths } => {
+            contains_tracked(workdir, paths, path).then_some("contains files tracked by git")
+        }
+    }
+}
+
+fn read_git_index(repo_dir: &Path) -> Option<GitIndex> {
+    let repo = git2::Repository::open(repo_dir).ok()?;
     let workdir = fs::canonicalize(repo.workdir()?).ok()?;
     let index = repo.index().ok()?;
     let mut paths: Vec<String> = index
@@ -2224,15 +2335,16 @@ fn load_repo_index(project_root: &Path) -> Option<(PathBuf, Vec<String>)> {
         .map(|e| String::from_utf8_lossy(&e.path).into_owned())
         .collect();
     paths.sort();
-    Some((workdir, paths))
+    Some(GitIndex::Tracked { workdir, paths })
 }
 
+/// True when `path` is tracked or holds a tracked file, and when that cannot be told.
 fn contains_tracked(workdir: &Path, tracked: &[String], path: &Path) -> bool {
     let Ok(canonical) = fs::canonicalize(path) else {
-        return false;
+        return true;
     };
     let Ok(rel) = canonical.strip_prefix(workdir) else {
-        return false;
+        return true;
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
     if rel.is_empty() {
@@ -2611,6 +2723,13 @@ pub fn delete_path_with(
         ));
     }
 
+    // Files may have been added to git since the scan.
+    if item.in_project {
+        if let Some(reason) = git_refusal(path, &mut HashMap::new()) {
+            return Err(format!("{} {reason}. Scan again.", path.display()));
+        }
+    }
+
     // The Trash is used only for a small, real entry that is not the Trash itself.
     // A symlink is always removed as a link, never moved.
     let trash_component = std::ffi::OsStr::new(".Trash");
@@ -2886,6 +3005,191 @@ mod tests {
         assert!(ps[0].ends_with("node_modules"));
     }
 
+    /// A Flutter project whose `build/` is committed.
+    fn repo_with_tracked_build(dir: &Path) {
+        write(&dir.join("pubspec.yaml"), 10);
+        write(&dir.join("build/keep.txt"), 5000);
+        git(dir, &["init", "-q"]);
+        git(dir, &["add", "-f", "."]);
+        git(dir, &["commit", "-qm", "init"]);
+    }
+
+    #[test]
+    fn unreadable_git_index_hides_project_items() {
+        let d = TempDir::new().unwrap();
+
+        let split = d.path().join("split");
+        repo_with_tracked_build(&split);
+        git(&split, &["update-index", "--split-index"]);
+
+        let sparse = d.path().join("sparse");
+        repo_with_tracked_build(&sparse);
+        write(&sparse.join("other/a"), 10);
+        git(&sparse, &["add", "."]);
+        git(&sparse, &["commit", "-qm", "more"]);
+        git(
+            &sparse,
+            &[
+                "sparse-checkout",
+                "set",
+                "--cone",
+                "--sparse-index",
+                "build",
+            ],
+        );
+
+        let damaged = d.path().join("damaged");
+        repo_with_tracked_build(&damaged);
+        fs::write(damaged.join(".git/index"), b"junk").unwrap();
+
+        // A repository git itself cannot open.
+        let broken = d.path().join("broken");
+        repo_with_tracked_build(&broken);
+        fs::remove_file(broken.join(".git/HEAD")).unwrap();
+
+        // A project without git is not affected.
+        let plain = d.path().join("plain");
+        write(&plain.join("pubspec.yaml"), 10);
+        write(&plain.join("build/x"), 5000);
+
+        assert_eq!(
+            paths(&scan(d.path(), &["flutter"])),
+            vec![plain.join("build").to_string_lossy().into_owned()]
+        );
+    }
+
+    #[test]
+    fn a_checkout_used_as_a_target_is_kept_but_nested_downloads_may_go() {
+        let d = TempDir::new().unwrap();
+        let app = d.path().join("app");
+        write(&app.join("pubspec.yaml"), 10);
+        fs::write(app.join(".gitignore"), "build/\n").unwrap();
+        git(&app, &["init", "-q"]);
+        git(&app, &["add", "."]);
+        git(&app, &["commit", "-qm", "init"]);
+        git(&app, &["worktree", "add", "-q", "-b", "pages", "build"]);
+        write(&app.join("build/unsaved.txt"), 5000);
+        assert!(scan(d.path(), &["flutter"]).items.is_empty());
+
+        // CMake FetchContent clones its dependencies below `build/_deps`.
+        let c = TempDir::new().unwrap();
+        write(&c.path().join("CMakeLists.txt"), 10);
+        write(&c.path().join("build/_deps/fmt-src/a.cc"), 5000);
+        git(&c.path().join("build/_deps/fmt-src"), &["init", "-q"]);
+        assert_eq!(scan(c.path(), &["cpp"]).items.len(), 1);
+    }
+
+    #[test]
+    fn files_tracked_after_the_scan_are_not_removed() {
+        let d = TempDir::new().unwrap();
+        let base = fs::canonicalize(d.path()).unwrap();
+        write(&base.join("pubspec.yaml"), 10);
+        write(&base.join("build/x"), 5000);
+        git(&base, &["init", "-q"]);
+        let r = scan(&base, &["flutter"]);
+        assert_eq!(r.items.len(), 1);
+
+        git(&base, &["add", "-f", "build"]);
+        let err = delete_permanently(&r.items[0], &r.allowed_roots, &[]).unwrap_err();
+        assert!(err.contains("tracked by git"), "{err}");
+        assert!(base.join("build/x").exists());
+
+        // Once git forgets it, the same item can go.
+        git(&base, &["rm", "-rq", "--cached", "build"]);
+        delete_permanently(&r.items[0], &r.allowed_roots, &[]).unwrap();
+        assert!(!base.join("build").exists());
+    }
+
+    /// A scan whose base is the home folder itself, or a folder in it (PLAN 0.11).
+    fn scan_in_home(base: &Path, home: &Path, module: &str) -> Vec<String> {
+        let env = Env {
+            home: home.to_path_buf(),
+        };
+        paths(&scan_directory(
+            base,
+            &[module.to_string()],
+            &[],
+            &env,
+            &HashSet::new(),
+        ))
+    }
+
+    fn node_package(dir: &Path) {
+        write(&dir.join("package.json"), 10);
+        write(&dir.join("node_modules/dep/index.js"), 5000);
+        write(&dir.join("dist/main.js"), 5000);
+    }
+
+    #[test]
+    fn installed_software_is_not_a_project() {
+        let d = TempDir::new().unwrap();
+        let home = d.path();
+        for tool in [
+            ".vscode/extensions/ms.ext-1.0.0",
+            ".local/share/pnpm/global/5",
+            ".bun/install/global",
+            ".config/yarn/global",
+            ".claude/plugins/x",
+            "go/pkg/mod/example.com/web@v1.0.0",
+            "miniconda3/share/jupyter/lab/staging",
+            "Applications/Tool.app/Contents/Resources/app",
+            "Projects/web/release/Tool.app/Contents/Resources/app",
+        ] {
+            node_package(&home.join(tool));
+        }
+        node_package(&home.join("Projects/web"));
+        // Real projects with look-alike names are still found.
+        node_package(&home.join("Projects/todo.app"));
+        node_package(&home.join("Projects/.worktrees/web"));
+        node_package(&home.join("go/src/site"));
+
+        let expected: Vec<String> = [
+            "Projects/.worktrees/web",
+            "Projects/todo.app",
+            "Projects/web",
+            "go/src/site",
+        ]
+        .iter()
+        .flat_map(|p| ["dist", "node_modules"].map(|t| home.join(p).join(t)))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+        assert_eq!(scan_in_home(home, home, "node"), expected);
+    }
+
+    #[test]
+    fn installed_software_is_skipped_from_above_home() {
+        let d = TempDir::new().unwrap();
+        let home = d.path().join("me");
+        node_package(&home.join(".vscode/extensions/ms.ext-1.0.0"));
+        node_package(&home.join("web"));
+        let found = scan_in_home(d.path(), &home, "node");
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|p| p.contains("/me/web/")));
+    }
+
+    #[test]
+    fn a_tool_folder_the_user_picks_is_scanned_but_an_app_is_not() {
+        let d = TempDir::new().unwrap();
+        let home = d.path();
+        node_package(&home.join(".dotfiles/site"));
+        assert_eq!(scan_in_home(&home.join(".dotfiles"), home, "node").len(), 2);
+        let app = home.join("Applications/Tool.app");
+        node_package(&app.join("Contents/Resources/app"));
+        assert!(scan_in_home(&app, home, "node").is_empty());
+        assert!(scan_in_home(&app.join("Contents/Resources"), home, "node").is_empty());
+    }
+
+    #[test]
+    fn system_folders_are_installed_software() {
+        let installed = InstalledSoftware::new(Path::new("/"), Path::new("/Users/me"));
+        for skipped in ["/usr", "/opt", "/Applications", "/Users/me/.nvm"] {
+            assert!(installed.contains(Path::new(skipped)), "{skipped}");
+        }
+        for walked in ["/Users", "/Users/me", "/Users/me/Projects", "/Volumes"] {
+            assert!(!installed.contains(Path::new(walked)), "{walked}");
+        }
+    }
+
     #[test]
     fn untracked_build_dir_in_repo_is_reported() {
         let d = TempDir::new().unwrap();
@@ -3063,6 +3367,7 @@ mod tests {
             canonical: fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
             blocked_if_running: vec![],
             action: Action::DeletePath,
+            in_project: false,
         }
     }
 
@@ -3264,9 +3569,8 @@ mod tests {
         let protected = protected_paths(&root.join("home"));
 
         let dest = fake.join("huge.mov");
-        let trasher = |p: &Path| -> Result<(), String> {
-            fs::rename(p, &dest).map_err(|e| e.to_string())
-        };
+        let trasher =
+            |p: &Path| -> Result<(), String> { fs::rename(p, &dest).map_err(|e| e.to_string()) };
         // Above the size limit that makes Trash mode delete for good.
         let item = item_with(&file, "Large File", TRASH_MAX_BYTES + 1);
         let trashed =
@@ -3890,7 +4194,10 @@ mod tests {
             ("Jan/data/llamacpp/models/llama3", "llama3"),
             ("Jan/data/llamacpp/models/org/repo", "org/repo"),
             ("Jan/data/llamacpp/models/local-only", "local-only"),
-            ("Jan/data/mlx/models/mlx-community/Qwen", "mlx-community/Qwen"),
+            (
+                "Jan/data/mlx/models/mlx-community/Qwen",
+                "mlx-community/Qwen",
+            ),
         ] {
             let item = find(&r, suffix).unwrap_or_else(|| panic!("missing {suffix}"));
             assert_eq!(item.item.file_type, "Jan Models", "{suffix}");
@@ -4912,7 +5219,9 @@ mod tests {
             .any(|p| p.ends_with("Library/Application Support/JetBrains")));
         let app_support_item =
             scanned(&home.join("Library/Application Support/JetBrains/IntelliJIdea2023.1"));
-        assert!(delete_permanently(&app_support_item, std::slice::from_ref(&home), &protected).is_err());
+        assert!(
+            delete_permanently(&app_support_item, std::slice::from_ref(&home), &protected).is_err()
+        );
     }
 
     #[test]
@@ -6057,7 +6366,10 @@ rm -f "{blob_str}""#
         let d = TempDir::new().unwrap();
         let home = d.path().join("__home");
         write(&home.join(".m2/repository/org/apache/x/a.jar"), 5000);
-        write(&home.join("Library/Caches/org.swift.swiftpm/objects/x"), 5000);
+        write(
+            &home.join("Library/Caches/org.swift.swiftpm/objects/x"),
+            5000,
+        );
         write(&home.join("Library/org.swift.swiftpm/registries/x"), 5000);
         write(&home.join("Library/Caches/deno/deps/x"), 5000);
         write(&home.join(".terraform.d/plugin-cache/registry/x"), 5000);
@@ -6075,10 +6387,7 @@ rm -f "{blob_str}""#
             find(&r, "Library/org.swift.swiftpm").unwrap().item.status,
             Review
         );
-        assert_eq!(
-            find(&r, "Library/Caches/deno").unwrap().item.status,
-            Safe
-        );
+        assert_eq!(find(&r, "Library/Caches/deno").unwrap().item.status, Safe);
         assert_eq!(
             find(&r, ".terraform.d/plugin-cache").unwrap().item.status,
             Safe
@@ -6170,7 +6479,10 @@ rm -f "{blob_str}""#
         write(&home.join("Library/org.swift.swiftpm/registries/x"), 10);
 
         let cands = global_candidates(d.path(), &["xcode"]);
-        for suffix in ["Library/Caches/org.swift.swiftpm", "Library/org.swift.swiftpm"] {
+        for suffix in [
+            "Library/Caches/org.swift.swiftpm",
+            "Library/org.swift.swiftpm",
+        ] {
             assert_eq!(
                 global_candidate(&cands, suffix).blocked_if_running,
                 vec!["Xcode", "swift-build", "swift"]
@@ -6223,10 +6535,7 @@ rm -f "{blob_str}""#
             "Notion GPU Cache",
         ),
         ("Library/Caches/notion.id", "Notion App Cache"),
-        (
-            "Library/Application Support/Postman/Cache",
-            "Postman Cache",
-        ),
+        ("Library/Application Support/Postman/Cache", "Postman Cache"),
         (
             "Library/Application Support/Postman/Code Cache",
             "Postman Code Cache",
@@ -6612,7 +6921,10 @@ rm -f "{blob_str}""#
         let flag = AtomicBool::new(false);
         let cancelled = || flag.load(Ordering::Relaxed);
         let progress = |event: ScanProgress| {
-            if matches!(event, ScanProgress::Path { .. } | ScanProgress::Measuring { .. }) {
+            if matches!(
+                event,
+                ScanProgress::Path { .. } | ScanProgress::Measuring { .. }
+            ) {
                 flag.store(true, Ordering::Relaxed);
             }
         };
@@ -6689,9 +7001,7 @@ rm -f "{blob_str}""#
         assert_eq!(project_items.len(), 2, "{}", paths(&r).join("\n"));
         let first = project_items[0].item.last_active;
         assert!(first.is_some(), "project activity was not detected");
-        assert!(project_items
-            .iter()
-            .all(|i| i.item.last_active == first));
+        assert!(project_items.iter().all(|i| i.item.last_active == first));
 
         let global = find(&r, "Trae/pending").expect("Trae pending item");
         assert_eq!(global.item.last_active, None);
@@ -6760,7 +7070,10 @@ rm -f "{blob_str}""#
         let only_a = root.join("a");
         let serial_a = usage_serial(&only_a, &|| false).finish();
         assert_eq!(disk_usage_cancellable(&only_a, &|| false), serial_a);
-        assert!(serial_a < 40_000, "the hard link was counted without its twin");
+        assert!(
+            serial_a < 40_000,
+            "the hard link was counted without its twin"
+        );
     }
 
     #[cfg(unix)]
@@ -6789,7 +7102,10 @@ rm -f "{blob_str}""#
             usage_serial(&file, &|| false).finish()
         );
         assert!(disk_usage_cancellable(&file, &|| false) > 0);
-        assert_eq!(disk_usage_cancellable(&d.path().join("missing"), &|| false), 0);
+        assert_eq!(
+            disk_usage_cancellable(&d.path().join("missing"), &|| false),
+            0
+        );
     }
 
     #[test]
@@ -6828,7 +7144,15 @@ rm -f "{blob_str}""#
             .unwrap_or(MAX_DEPTH)
             .clamp(MIN_DEPTH, MAX_DEPTH_LIMIT);
         let mut out = Vec::new();
-        collect_projects(base, &enabled, &is_ignored, &mut out, &hooks, depth);
+        collect_projects(
+            base,
+            Path::new("/no-home"),
+            &enabled,
+            &is_ignored,
+            &mut out,
+            &hooks,
+            depth,
+        );
         let mut paths: Vec<String> = out
             .iter()
             .map(|c| c.path.to_string_lossy().into_owned())
@@ -6944,7 +7268,10 @@ rm -f "{blob_str}""#
 
         let first = walk_project_candidates(d.path(), ALL_PROJECT_MODULES, None);
         for _ in 0..4 {
-            assert_eq!(walk_project_candidates(d.path(), ALL_PROJECT_MODULES, None), first);
+            assert_eq!(
+                walk_project_candidates(d.path(), ALL_PROJECT_MODULES, None),
+                first
+            );
         }
     }
 
@@ -6988,7 +7315,15 @@ rm -f "{blob_str}""#
             progress: &progress,
         };
         let mut out = Vec::new();
-        collect_projects(&base, &enabled, &is_ignored, &mut out, &hooks, MAX_DEPTH);
+        collect_projects(
+            &base,
+            Path::new("/no-home"),
+            &enabled,
+            &is_ignored,
+            &mut out,
+            &hooks,
+            MAX_DEPTH,
+        );
 
         assert!(out.is_empty(), "walk kept going after cancellation");
     }
@@ -7056,10 +7391,7 @@ rm -f "{blob_str}""#
         let env = Env {
             home: home.path().to_path_buf(),
         };
-        let modules: Vec<String> = PROJECT_RULES
-            .iter()
-            .map(|r| r.module.to_string())
-            .collect();
+        let modules: Vec<String> = PROJECT_RULES.iter().map(|r| r.module.to_string()).collect();
         // Phase events are timestamped relative to the start of the current run.
         let phases: Mutex<Vec<(String, Duration)>> = Mutex::new(Vec::new());
         let run_start = Mutex::new(Instant::now());
@@ -7103,8 +7435,14 @@ rm -f "{blob_str}""#
             let measure = at("Measuring sizes").unwrap_or_default();
             println!("  phases (run {run}):");
             println!("    Checking installed tools: {tools:?} (ends at {search:?})");
-            println!("    Searching your projects:  {search:?} -> {measure:?} = {:?}", measure.saturating_sub(search));
-            println!("    Measuring sizes:         {measure:?} -> end = {:?}", total.saturating_sub(measure));
+            println!(
+                "    Searching your projects:  {search:?} -> {measure:?} = {:?}",
+                measure.saturating_sub(search)
+            );
+            println!(
+                "    Measuring sizes:         {measure:?} -> end = {:?}",
+                total.saturating_sub(measure)
+            );
             println!("    total: {total:?}");
             for (label, dt) in pts.iter() {
                 println!("      mark {label} at {dt:?}");
@@ -7133,10 +7471,7 @@ rm -f "{blob_str}""#
         let base = PathBuf::from(dir);
         // Fresh temp home, so no global rule can ever match.
         let _home = TempDir::new().unwrap();
-        let modules: Vec<String> = PROJECT_RULES
-            .iter()
-            .map(|r| r.module.to_string())
-            .collect();
+        let modules: Vec<String> = PROJECT_RULES.iter().map(|r| r.module.to_string()).collect();
         let enabled_set: HashSet<&str> = modules.iter().map(String::as_str).collect();
 
         fn progress_dummy(_: ScanProgress) {}
@@ -7153,6 +7488,7 @@ rm -f "{blob_str}""#
         let mut raw_candidates = Vec::new();
         collect_projects(
             &base,
+            Path::new("/no-home"),
             &enabled_set,
             &|_: &Path| false,
             &mut raw_candidates,
@@ -7208,12 +7544,7 @@ rm -f "{blob_str}""#
         // the part that cannot be avoided by any algorithm.
         let floor_start = Instant::now();
         let mut floor_entries = 0usize;
-        fn enumerate(
-            dir: &Path,
-            depth: usize,
-            max_depth: usize,
-            entries: &mut usize,
-        ) {
+        fn enumerate(dir: &Path, depth: usize, max_depth: usize, entries: &mut usize) {
             let Ok(read_dir) = fs::read_dir(dir) else {
                 return;
             };
@@ -7278,6 +7609,7 @@ rm -f "{blob_str}""#
             let started = Instant::now();
             collect_projects(
                 &base,
+                Path::new("/no-home"),
                 &enabled_set,
                 &|_: &Path| false,
                 &mut walk_candidates,
@@ -7298,6 +7630,7 @@ rm -f "{blob_str}""#
             one_thread.install(|| {
                 collect_projects(
                     &base,
+                    Path::new("/no-home"),
                     &enabled_set,
                     &|_: &Path| false,
                     &mut seq_candidates,
@@ -7396,7 +7729,9 @@ rm -f "{blob_str}""#
 
         let total_bytes: u64 = slowest.iter().map(|(b, _, _)| b).sum();
         println!("bench project phases counts:");
-        println!("  directories the walk reads: {dirs_total} (skipped by SKIP_DIRS: {dirs_skipped})");
+        println!(
+            "  directories the walk reads: {dirs_total} (skipped by SKIP_DIRS: {dirs_skipped})"
+        );
         println!(
             "  walk floor (sequential read_dir + name sets only): {floor_elapsed:?} over {floor_entries} entries"
         );

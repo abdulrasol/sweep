@@ -40,7 +40,11 @@ pub fn disk_map(path: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Di
             if kind.is_symlink() {
                 return None;
             }
-            Some((e.file_name().to_string_lossy().into_owned(), e.path(), kind.is_dir()))
+            Some((
+                e.file_name().to_string_lossy().into_owned(),
+                e.path(),
+                kind.is_dir(),
+            ))
         })
         .collect();
 
@@ -62,7 +66,11 @@ pub fn disk_map(path: &Path, cancelled: &(dyn Fn() -> bool + Sync)) -> Option<Di
     let total = sized.iter().map(|e| e.size).sum();
 
     // Empty entries cannot be drawn, so they join the rest.
-    let visible = sized.iter().take(MAX_ENTRIES).take_while(|e| e.size > 0).count();
+    let visible = sized
+        .iter()
+        .take(MAX_ENTRIES)
+        .take_while(|e| e.size > 0)
+        .count();
     let rest = sized.split_off(visible);
     Some(DiskMap {
         path: path.to_string_lossy().into_owned(),

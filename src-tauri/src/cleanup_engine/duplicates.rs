@@ -308,7 +308,10 @@ mod tests {
         let d = TempDir::new().unwrap();
         write_bytes(&d.path().join("a/s1.bin"), &content(10_000, None));
         write_bytes(&d.path().join("b/s2.bin"), &content(10_000, None));
-        write_bytes(&d.path().join("node_modules/x.bin"), &content(200_000, None));
+        write_bytes(
+            &d.path().join("node_modules/x.bin"),
+            &content(200_000, None),
+        );
         write_bytes(&d.path().join("keep/y.bin"), &content(200_000, None));
         write_bytes(&d.path().join("Library/z.bin"), &content(200_000, None));
         assert!(run(d.path(), MAX_GROUPS, false).unwrap().is_empty());
