@@ -1621,6 +1621,24 @@ const SKIP_DIRS: &[&str] = &[
     ".Trash",
 ];
 
+/// Folders under home that hold installed tools and downloaded sources, not the
+/// user's projects (PLAN 0.11). Hidden folders directly under home are skipped too.
+const HOME_TOOL_DIRS: &[&str] = &["go/pkg"];
+
+/// System folders a walk that starts at `/` never enters (PLAN 0.11).
+const SYSTEM_DIRS: &[&str] = &[
+    "/Applications",
+    "/Library",
+    "/System",
+    "/bin",
+    "/etc",
+    "/opt",
+    "/private",
+    "/sbin",
+    "/usr",
+    "/var",
+];
+
 /// Default depth of the project walk (PLAN 3.4). User choices are clamped to
 /// `MIN_DEPTH..=MAX_DEPTH`.
 const MAX_DEPTH: usize = 8;
@@ -1789,6 +1807,7 @@ pub fn scan_directory_with_options(
     });
     collect_projects(
         base_path,
+        &env.home,
         &enabled,
         &is_ignored,
         &mut candidates,
@@ -2019,8 +2038,56 @@ fn describe_global(rule: &GlobalRule) -> String {
     }
 }
 
+/// Decides which folders are installed software instead of projects (PLAN 0.11).
+/// Their `node_modules` or `dist` is the program itself: no build brings it back.
+struct InstalledSoftware {
+    /// The home folder as the walk spells it; `None` when it is not below the scan root.
+    home: Option<PathBuf>,
+}
+
+impl InstalledSoftware {
+    fn new(base: &Path, home: &Path) -> Self {
+        let canonical = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let home = canonical(home)
+            .strip_prefix(canonical(base))
+            .ok()
+            .map(|rel| base.components().chain(rel.components()).collect());
+        InstalledSoftware { home }
+    }
+
+    /// True when the walk must not enter `path`. Only folders below the scan root are
+    /// asked about, so a tool folder the user picks as the root is still scanned.
+    fn contains(&self, path: &Path) -> bool {
+        if is_app_bundle(path) || SYSTEM_DIRS.iter().any(|d| path == Path::new(d)) {
+            return true;
+        }
+        let Some(rel) = self
+            .home
+            .as_ref()
+            .and_then(|home| path.strip_prefix(home).ok())
+        else {
+            return false;
+        };
+        let mut parts = rel.components();
+        let (Some(first), None) = (parts.next(), parts.next()) else {
+            return HOME_TOOL_DIRS.iter().any(|d| rel == Path::new(d));
+        };
+        let name = first.as_os_str().to_string_lossy();
+        name.starts_with('.') || native_commands::CONDA_ROOTS.contains(&name.as_ref())
+    }
+}
+
+/// A macOS application: `Name.app` with a `Contents` folder. A project folder that is
+/// merely named `todo.app` does not count.
+fn is_app_bundle(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        && is_real_dir(&path.join("Contents"))
+}
+
 fn collect_projects(
     base: &Path,
+    home: &Path,
     enabled: &HashSet<&str>,
     is_ignored: &(dyn Fn(&Path) -> bool + Sync),
     out: &mut Vec<Candidate>,
@@ -2035,10 +2102,16 @@ fn collect_projects(
         return;
     }
 
+    // Nothing inside an application is a project, even when the scan starts there.
+    if fs::canonicalize(base).is_ok_and(|b| b.ancestors().any(is_app_bundle)) {
+        return;
+    }
+    let installed = InstalledSoftware::new(base, home);
+
     let found = Mutex::new(Vec::new());
     let last_path = Mutex::new(None::<Instant>);
     walk_projects(
-        base, 0, max_depth, &rules, is_ignored, hooks, &found, &last_path,
+        base, 0, max_depth, &rules, &installed, is_ignored, hooks, &found, &last_path,
     );
 
     // Tasks finish in any order; sort so the candidates (and therefore the
@@ -2061,6 +2134,7 @@ fn walk_projects(
     depth: usize,
     max_depth: usize,
     rules: &[&ProjectRule],
+    installed: &InstalledSoftware,
     is_ignored: &(dyn Fn(&Path) -> bool + Sync),
     hooks: &ScanHooks<'_>,
     found: &Mutex<Vec<Candidate>>,
@@ -2098,6 +2172,7 @@ fn walk_projects(
             && entry.file_type().map(|t| t.is_dir()).unwrap_or(false)
             && !SKIP_DIRS.contains(&name.to_string_lossy().as_ref())
             && !is_ignored(&entry.path())
+            && !installed.contains(&entry.path())
         {
             children.push(entry.path());
         }
@@ -2161,6 +2236,7 @@ fn walk_projects(
             depth + 1,
             max_depth,
             rules,
+            installed,
             is_ignored,
             hooks,
             found,
@@ -2884,6 +2960,96 @@ mod tests {
         let ps = paths(&scan(d.path(), &["node"]));
         assert_eq!(ps.len(), 1);
         assert!(ps[0].ends_with("node_modules"));
+    }
+
+    /// A scan whose base is the home folder itself, or a folder in it (PLAN 0.11).
+    fn scan_in_home(base: &Path, home: &Path, module: &str) -> Vec<String> {
+        let env = Env {
+            home: home.to_path_buf(),
+        };
+        paths(&scan_directory(
+            base,
+            &[module.to_string()],
+            &[],
+            &env,
+            &HashSet::new(),
+        ))
+    }
+
+    fn node_package(dir: &Path) {
+        write(&dir.join("package.json"), 10);
+        write(&dir.join("node_modules/dep/index.js"), 5000);
+        write(&dir.join("dist/main.js"), 5000);
+    }
+
+    #[test]
+    fn installed_software_is_not_a_project() {
+        let d = TempDir::new().unwrap();
+        let home = d.path();
+        for tool in [
+            ".vscode/extensions/ms.ext-1.0.0",
+            ".local/share/pnpm/global/5",
+            ".bun/install/global",
+            ".config/yarn/global",
+            ".claude/plugins/x",
+            "go/pkg/mod/example.com/web@v1.0.0",
+            "miniconda3/share/jupyter/lab/staging",
+            "Applications/Tool.app/Contents/Resources/app",
+            "Projects/web/release/Tool.app/Contents/Resources/app",
+        ] {
+            node_package(&home.join(tool));
+        }
+        node_package(&home.join("Projects/web"));
+        // Real projects with look-alike names are still found.
+        node_package(&home.join("Projects/todo.app"));
+        node_package(&home.join("Projects/.worktrees/web"));
+        node_package(&home.join("go/src/site"));
+
+        let expected: Vec<String> = [
+            "Projects/.worktrees/web",
+            "Projects/todo.app",
+            "Projects/web",
+            "go/src/site",
+        ]
+        .iter()
+        .flat_map(|p| ["dist", "node_modules"].map(|t| home.join(p).join(t)))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+        assert_eq!(scan_in_home(home, home, "node"), expected);
+    }
+
+    #[test]
+    fn installed_software_is_skipped_from_above_home() {
+        let d = TempDir::new().unwrap();
+        let home = d.path().join("me");
+        node_package(&home.join(".vscode/extensions/ms.ext-1.0.0"));
+        node_package(&home.join("web"));
+        let found = scan_in_home(d.path(), &home, "node");
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|p| p.contains("/me/web/")));
+    }
+
+    #[test]
+    fn a_tool_folder_the_user_picks_is_scanned_but_an_app_is_not() {
+        let d = TempDir::new().unwrap();
+        let home = d.path();
+        node_package(&home.join(".dotfiles/site"));
+        assert_eq!(scan_in_home(&home.join(".dotfiles"), home, "node").len(), 2);
+        let app = home.join("Applications/Tool.app");
+        node_package(&app.join("Contents/Resources/app"));
+        assert!(scan_in_home(&app, home, "node").is_empty());
+        assert!(scan_in_home(&app.join("Contents/Resources"), home, "node").is_empty());
+    }
+
+    #[test]
+    fn system_folders_are_installed_software() {
+        let installed = InstalledSoftware::new(Path::new("/"), Path::new("/Users/me"));
+        for skipped in ["/usr", "/opt", "/Applications", "/Users/me/.nvm"] {
+            assert!(installed.contains(Path::new(skipped)), "{skipped}");
+        }
+        for walked in ["/Users", "/Users/me", "/Users/me/Projects", "/Volumes"] {
+            assert!(!installed.contains(Path::new(walked)), "{walked}");
+        }
     }
 
     #[test]
@@ -6839,7 +7005,15 @@ rm -f "{blob_str}""#
             .unwrap_or(MAX_DEPTH)
             .clamp(MIN_DEPTH, MAX_DEPTH_LIMIT);
         let mut out = Vec::new();
-        collect_projects(base, &enabled, &is_ignored, &mut out, &hooks, depth);
+        collect_projects(
+            base,
+            Path::new("/no-home"),
+            &enabled,
+            &is_ignored,
+            &mut out,
+            &hooks,
+            depth,
+        );
         let mut paths: Vec<String> = out
             .iter()
             .map(|c| c.path.to_string_lossy().into_owned())
@@ -7002,7 +7176,15 @@ rm -f "{blob_str}""#
             progress: &progress,
         };
         let mut out = Vec::new();
-        collect_projects(&base, &enabled, &is_ignored, &mut out, &hooks, MAX_DEPTH);
+        collect_projects(
+            &base,
+            Path::new("/no-home"),
+            &enabled,
+            &is_ignored,
+            &mut out,
+            &hooks,
+            MAX_DEPTH,
+        );
 
         assert!(out.is_empty(), "walk kept going after cancellation");
     }
@@ -7167,6 +7349,7 @@ rm -f "{blob_str}""#
         let mut raw_candidates = Vec::new();
         collect_projects(
             &base,
+            Path::new("/no-home"),
             &enabled_set,
             &|_: &Path| false,
             &mut raw_candidates,
@@ -7287,6 +7470,7 @@ rm -f "{blob_str}""#
             let started = Instant::now();
             collect_projects(
                 &base,
+                Path::new("/no-home"),
                 &enabled_set,
                 &|_: &Path| false,
                 &mut walk_candidates,
@@ -7307,6 +7491,7 @@ rm -f "{blob_str}""#
             one_thread.install(|| {
                 collect_projects(
                     &base,
+                    Path::new("/no-home"),
                     &enabled_set,
                     &|_: &Path| false,
                     &mut seq_candidates,
