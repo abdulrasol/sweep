@@ -45,6 +45,8 @@ export const modules: Record<string, string> = {
   'module.python.desc': 'بيئات Conda (تُوسَم «خطر»)، وذاكرة حزم Conda، وذاكرات pip و uv و Poetry، ومجلدات ذاكرة Python في المشاريع.',
   'module.os.title': 'Vagrant',
   'module.os.desc': 'صناديق Vagrant، وتُوسَم «خطر».',
+  'module.browsers.title': 'متصفحات الويب',
+  'module.browsers.desc': 'ذاكرات Chrome و Safari و Firefox و Edge و Brave و Arc و Vivaldi و Opera، إضافةً إلى نموذج الذكاء الاصطناعي الذي ينزّله Chrome. لا تُمَسّ كلمات المرور ولا الإشارات المرجعية ولا سجل التصفح أبدًا.',
   'module.social.title': 'تطبيقات المحادثة والوسائط',
   'module.social.desc': 'وسائط Telegram وذاكرتا Discord و Spotify.',
   'module.work_apps.title': 'تطبيقات العمل',

@@ -41,6 +41,13 @@ import {
   SiDiscord,
   SiSpotify,
   SiVagrant,
+  SiGooglechrome,
+  SiFirefoxbrowser,
+  SiSafari,
+  SiBrave,
+  SiArc,
+  SiVivaldi,
+  SiOpera,
 } from 'react-icons/si';
 import {
   Bot,
@@ -104,6 +111,13 @@ export const BRANDS: Record<string, BrandInfo> = {
   telegram: { Icon: SiTelegram, color: '#26A5E4', name: 'Telegram' },
   discord: { Icon: SiDiscord, color: '#5865F2', name: 'Discord' },
   spotify: { Icon: SiSpotify, color: '#1DB954', name: 'Spotify' },
+  chrome: { Icon: SiGooglechrome, color: '#4285F4', name: 'Chrome' },
+  firefox: { Icon: SiFirefoxbrowser, color: '#FF7139', name: 'Firefox' },
+  safari: { Icon: SiSafari, color: '#0FB5EE', name: 'Safari' },
+  brave: { Icon: SiBrave, color: '#FB542B', name: 'Brave' },
+  arc: { Icon: SiArc, color: '#FCBFBD', name: 'Arc' },
+  vivaldi: { Icon: SiVivaldi, color: '#EF3939', name: 'Vivaldi' },
+  opera: { Icon: SiOpera, color: '#FF1B2D', name: 'Opera' },
   vagrant: { Icon: SiVagrant, color: '#1563FF', name: 'Vagrant' },
 };
 

@@ -45,6 +45,8 @@ export const modules = {
   'module.python.desc': 'Conda environments (marked Danger), the Conda package cache, pip/uv/Poetry caches, and Python cache folders in projects.',
   'module.os.title': 'Vagrant',
   'module.os.desc': 'Vagrant boxes, marked Danger.',
+  'module.browsers.title': 'Web browsers',
+  'module.browsers.desc': 'Caches from Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera, plus the AI model Chrome downloads. Passwords, bookmarks and history are never touched.',
   'module.social.title': 'Chat and media apps',
   'module.social.desc': 'Telegram media, Discord and Spotify caches.',
   'module.work_apps.title': 'Work apps',

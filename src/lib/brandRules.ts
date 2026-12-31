@@ -1,6 +1,13 @@
 export type BrandKey = string;
 
 export const BRAND_RULES: { test: RegExp; key: BrandKey }[] = [
+  { test: /chrome|chromium/, key: 'chrome' },
+  { test: /firefox/, key: 'firefox' },
+  { test: /safari/, key: 'safari' },
+  { test: /brave/, key: 'brave' },
+  { test: /^arc\b/, key: 'arc' },
+  { test: /vivaldi/, key: 'vivaldi' },
+  { test: /^opera\b/, key: 'opera' },
   { test: /android studio/, key: 'androidstudio' },
   { test: /gradle/, key: 'gradle' },
   { test: /conda|miniconda|anaconda|mambaforge|miniforge/, key: 'conda' },

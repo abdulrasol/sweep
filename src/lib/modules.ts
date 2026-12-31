@@ -4,6 +4,7 @@ import {
   SiFlutter, SiNodedotjs, SiRust, SiPython, SiDocker, SiHomebrew, SiPhp, SiKotlin, SiGo,
   SiCplusplus, SiUnity, SiDotnet, SiRubyonrails, SiUnrealengine, SiHuggingface, SiVagrant,
   SiDiscord, SiXcode, SiCocoapods, SiOpenjdk, SiTerraform, SiSlack,
+  SiGooglechrome,
 } from 'react-icons/si';
 
 export interface ModuleDef {
@@ -47,6 +48,7 @@ export const GLOBAL_MODULES: ModuleDef[] = [
   { id: 'editors', title: 'Editor extensions', icon: Monitor, color: '#0EA5E9', description: 'Editor caches, leftover project data and old versions for VS Code, Cursor, Windsurf and JetBrains.', review: true },
   { id: 'python', title: 'Python / Conda', icon: SiPython, color: '#3776AB', description: 'Conda environments (marked Danger), the Conda package cache, pip/uv/Poetry caches, and Python cache folders in projects.', review: true },
   { id: 'os', title: 'Vagrant', icon: SiVagrant, color: '#1563FF', description: 'Vagrant boxes, marked Danger.', review: true },
+  { id: 'browsers', title: 'Web browsers', icon: SiGooglechrome, color: '#4285F4', description: 'Caches from Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera, plus the AI model Chrome downloads. Passwords, bookmarks and history are never touched.', review: true },
   { id: 'social', title: 'Chat and media apps', icon: SiDiscord, color: '#5865F2', description: 'Telegram media, Discord and Spotify caches.', review: true },
   { id: 'work_apps', title: 'Work apps', icon: SiSlack, color: '#4A154B', description: 'Caches from Slack, Zoom, Teams, Notion, Postman and Figma. Your sign-ins and messages are never touched.' },
   { id: 'adobe', title: 'Adobe', icon: HardDrive, color: '#FF3D00', description: 'After Effects and Premiere media cache.', review: true },

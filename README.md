@@ -187,6 +187,9 @@ These rules live in the Rust engine, not just in the interface:
 |  | App caches, one by one | `~/Library/Caches/*` | 🟡 Review |
 |  | Trash | `~/.Trash` | 🟡 Review |
 |  | Old files in Downloads | `~/Downloads/*` | 🟡 Review |
+| **Browsers** | Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera caches | `~/Library/Caches/Google/Chrome …` | 🟢 Safe |
+|  | Chrome’s on-device AI model | `~/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel` | 🟡 Review |
+|  | Passwords, bookmarks, cookies and history are never touched |  | 🛡️ Never touched |
 | **Apps** | Discord, Spotify caches | `~/Library/…/discord/Cache` | 🟢 Safe |
 |  | Telegram media | `Telegram media folders` | 🟡 Review |
 |  | Vagrant boxes | `~/.vagrant.d/boxes` | 🔴 Danger |

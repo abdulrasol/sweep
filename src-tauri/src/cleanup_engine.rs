@@ -25,6 +25,7 @@ mod ai_models;
 mod ai_rules;
 mod android;
 mod brew;
+mod browsers;
 mod conda;
 mod dart;
 mod docker;
@@ -37,6 +38,8 @@ mod node;
 mod rust;
 mod simulators;
 mod system;
+#[cfg(all(test, unix))]
+mod test_util;
 mod versions;
 
 use native_commands::NativeCommand;
@@ -1948,7 +1951,7 @@ fn module_group(module: &str) -> &'static str {
         "ai_assistants" | "ai" => "AI Tools",
         "editors" => "Editors",
         "system" => "System",
-        "os_system" | "social" | "adobe" | "work_apps" => "System & Apps",
+        "os_system" | "social" | "adobe" | "work_apps" | "browsers" => "System & Apps",
         "java" => "Java",
         "devops" => "DevOps",
         _ => "Dev Tools",
@@ -1959,7 +1962,8 @@ fn collect_global(env: &Env, enabled: &HashSet<&str>, out: &mut Vec<Candidate>) 
     let rules = GLOBAL_RULES
         .iter()
         .chain(ai_rules::ai_rules())
-        .chain(editors::editor_rules());
+        .chain(editors::editor_rules())
+        .chain(browsers::rules());
     for rule in rules.filter(|r| enabled.contains(r.module)) {
         for path in expand(&env.home, rule.home_rel) {
             if rule.split_children {
@@ -2636,6 +2640,7 @@ pub fn protected_paths(home: &Path) -> Vec<PathBuf> {
     v.extend(ai_rules::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(editors::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(ai_models::PROTECTED.iter().map(|rel| home.join(rel)));
+    v.extend(browsers::PROTECTED.iter().map(|rel| home.join(rel)));
     // Compare against canonical forms too (/var -> /private/var on macOS).
     let canon: Vec<PathBuf> = v.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
     v.extend(canon);
