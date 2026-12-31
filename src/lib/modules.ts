@@ -34,7 +34,7 @@ export const PROJECT_MODULES: ModuleDef[] = [
   { id: 'cpp', title: 'C++ / CMake', icon: SiCplusplus, color: '#00599C', description: 'CMake build and out folders.' },
   { id: 'unity', title: 'Unity', icon: SiUnity, color: 'currentColor', description: 'Library and Temp folders in Unity projects.', review: true },
   { id: 'unreal', title: 'Unreal Engine', icon: SiUnrealengine, color: 'currentColor', description: 'Intermediate, Saved and Binaries folders.', review: true },
-  { id: 'more_languages', title: 'Elixir, Zig, Haskell, Godot', icon: SiElixir, color: '#8B5CF6', description: 'Build output and import caches in Elixir, Zig, Haskell and Godot projects.', review: true },
+  { id: 'more_languages', title: 'More languages', icon: SiElixir, color: '#8B5CF6', description: 'Build output and import caches in Elixir, Zig, Haskell and Godot projects.', review: true },
   { id: 'go', title: 'Go', icon: SiGo, color: '#00ADD8', description: 'The Go build cache, and the module cache through go clean -modcache.', review: true },
 ];
 
@@ -43,7 +43,7 @@ export const GLOBAL_MODULES: ModuleDef[] = [
   { id: 'cocoapods', title: 'CocoaPods', icon: SiCocoapods, color: '#EE3322', description: 'Pods folders in projects, the Pod download cache and spec repos.', review: true },
   { id: 'java', title: 'Java / Maven', icon: SiOpenjdk, color: '#ED8B00', description: 'Maven and sbt target folders, the Maven local repository, and Ivy and Coursier caches.', review: true },
   { id: 'devops', title: 'Terraform / Kubernetes', icon: SiTerraform, color: '#844FBA', description: 'Downloaded providers in Terraform projects, the plugin cache, and Helm, kubectl and minikube caches. State files and cluster settings are never touched.', review: true },
-  { id: 'tool_caches', title: 'Compiler and lint caches', icon: Wrench, color: '#64748B', description: 'Caches from sccache, ccache, golangci-lint, pre-commit and Trivy.', review: true },
+  { id: 'tool_caches', title: 'Build tool caches', icon: Wrench, color: '#64748B', description: 'Caches from sccache, ccache, golangci-lint, pre-commit and Trivy.', review: true },
   { id: 'homebrew', title: 'Homebrew', icon: SiHomebrew, color: '#FBB040', description: 'Downloaded bottles, and old versions of installed formulae and casks.', review: true },
   { id: 'ai_assistants', title: 'AI assistants', icon: Bot, color: '#D97757', description: 'Caches from Claude, ChatGPT, Codex, Cursor, Gemini, Copilot and more. Chat history is marked Danger.', review: true },
   { id: 'ai', title: 'AI / ML models', icon: SiHuggingface, color: '#FFB000', description: 'Hugging Face, Ollama, LM Studio and Jan models, one line per model, plus PyTorch caches. Login tokens and keys are never touched.', review: true },
