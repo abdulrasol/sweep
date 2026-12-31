@@ -68,6 +68,14 @@
 - [x] 2.17 مدراء حزم إضافية: Maven و Swift Package Manager و Deno و Terraform (سهل) (أُنجزت 2026-10-19، بالاختبارات فقط)
 - [x] 2.18 كاشات تطبيقات العمل: Slack و Zoom و Teams و Notion و Postman و Figma (سهل) (أُنجزت 2026-10-20، بالاختبارات فقط)
 - [x] 2.19 Trae و Jan و Unsloth (سهل) (أُنجزت 2026-10-20، Trae متحقق على الجهاز، Jan بالاختبارات)
+- [x] 2.20 المتصفحات ونموذج Chrome المحلي (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.21 كاشات تطبيقات App Store (الحاويات) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.22 ملفات نظام الآيفون والآيباد (IPSW) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.23 مخرجات بناء لمشاريع أكثر (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.24 كاشات أدوات تطوير أكثر (متوسط) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.25 المسار الصحيح لكاش Adobe (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [ ] 2.26 بقايا التطبيقات المحذوفة (عالي)
+- [ ] 2.27 نسخ محاكيات الاختبارات XCTestDevices (متوسط)
 
 **المرحلة 3: معمارية المحرك**
 
@@ -750,6 +758,51 @@ for e in WalkDir::new(p).follow_links(false) {
 **المشكلة:** طلب المستخدم إضافة Jan و Unsloth و MiniMax و Trae.
 **الحل (منفّذ بعد فحص أحجام جهاز المستخدم):** Trae: التحديث المنزّل `Library/Caches/Trae/pending` و `update.zip` (حوالي 900 MB) مع `com.trae.app` و ShipIt، كلها Safe. Jan: كل نموذج بـ `llamacpp/models` و `mlx/models` سطر Review، والتنزيل الناقص (مجلد فيه `model.gguf.tmp` بدون نموذج مكتمل) سطر Review بنوع مستقل (على جهاز المستخدم 291 MB) (يدعم تخطيط `name/` و `org/repo/`)، على الماك ولينكس وويندوز. محمي: `.trae/trae-jwt-token` و `.jan` و `.unsloth` (والبيئة و `auth` و `studio.db`) و Jan `threads` و `assistants` و `store.json`.
 **غير منفّذ عمداً:** Unsloth بدون قواعد حذف (2 GB منها بيئة التطبيق، و `llama.cpp` و `audio.cpp` حوالي 320 MB وما موثّق إن Studio يعيد بناءها). MiniMax ما لقينا له مجلد ولا تطبيق موثّق (نماذجه تمر بكاش Hugging Face). GPT4All مسارها موثّق (`Library/Application Support/nomic.ai/GPT4All`: نماذج gguf ومحادثات chat) بس غير مثبّت عند المستخدم فما انفحص.
+
+### 2.20 المتصفحات ونموذج Chrome المحلي
+**المشكلة:** كاش المتصفحات يوصل عدة جيجات، وكان يطلع بس كسطر Review عام مثل `Google`. و Chrome ينزّل نموذج ذكاء اصطناعي حوالي 4 GB بدون ما يلاحظه المستخدم.
+**الحل (منفّذ):** وحدة `browsers` بملف `browsers.rs`: Chrome (مع Beta و Canary) و Chromium و Brave و Edge و Arc و Vivaldi و Opera و Firefox و Safari، كلها Safe وتنقفل لو المتصفح شغّال. النموذج `OptGuideOnDeviceModel` بدرجة Review. مجلدات الـ profiles (كلمات السر والإشارات والكوكيز) محمية.
+**متى نعتبرها خلصت:** الاختبارات تطلّع الكاش Safe، وما يطلع أي ملف من الـ profile.
+**المصادر:** [Chromium user data dir](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md) · [Firefox cache2](https://support.mozilla.org/en-US/questions/1126189) · [نموذج Chrome](https://www.macrumors.com/how-to/stop-chrome-downloading-hidden-4gb-file/)
+
+### 2.21 كاشات تطبيقات App Store (الحاويات)
+**المشكلة:** التطبيقات المعزولة (sandboxed) تخزّن كاشها بـ `~/Library/Containers/<app>/Data/Library/Caches` مو بـ `~/Library/Caches`، فما كان يطلع أبداً.
+**الحل (منفّذ):** ملف `containers.rs` ضمن وحدة `os_system`: كل مجلد فوق 10 MB سطر Review باسم التطبيق. بقية الحاوية (المستندات والإعدادات) ما تنعرض، وحاويات `com.apple.*` متروكة، والروابط ما تنتبع.
+**متى نعتبرها خلصت:** الاختبارات تطلّع الكاش بس، وما يطلع مستند أو رابط لبرا الحاوية.
+
+### 2.22 ملفات نظام الآيفون والآيباد (IPSW)
+**المشكلة:** تحديث أو استعادة جهاز من الماك يترك ملف `.ipsw` بحجم عدة جيجات.
+**الحل (منفّذ):** بوحدة `system`: كل ملف `.ipsw` سطر Review من مجلدات `~/Library/iTunes/* Software Updates` ومجلد Apple Configurator. ملفات غير `.ipsw` ما تنعرض.
+**متى نعتبرها خلصت:** الاختبار يطلّع ملفات `.ipsw` بس.
+**المصادر:** [مكان IPSW](https://osxdaily.com/2010/12/08/ipsw-file-location-mac-and-windows) · [Apple Configurator](https://community.jamf.com/t5/jamf-pro/ios-11-3-1-updates-not-caching/m-p/196235)
+
+### 2.23 مخرجات بناء لمشاريع أكثر
+**المشكلة:** مشاريع Swift و CocoaPods (خارج Flutter) و Maven و Terraform وغيرها بدون أي قاعدة، رغم إن مخرجاتها ممكن تكون كبيرة.
+**الحل (منفّذ):** قواعد مشاريع جديدة: `.build` (Swift) و `Carthage/Build` و `Pods` و `target` (Maven و sbt) و `.terraform/providers` ووحدة `more_languages` (Elixir و Zig و Haskell و Godot)، وإضافات لمشاريع Node (Nuxt و SvelteKit و Parcel و Angular و Turborepo) و Android (`.cxx`). كلها تمر بحماية git.
+**متروك عمداً:** `.terraform/terraform.tfstate` و `.turbo/config.json` (إعدادات)، و `.terragrunt-cache` (ممكن يحتوي state محلي)، و `Carthage/Checkouts` (كود).
+**متى نعتبرها خلصت:** الاختبارات تطلّع كل هدف بمستواه، وما تطلع نفس المجلدات بدون ملف المشروع، ولا `Pods` المرفوع على git.
+
+### 2.24 كاشات أدوات تطوير أكثر
+**المشكلة:** كاشات شائعة وكبيرة بدون قاعدة (مثل `~/.konan` و sccache)، وبطاقة .NET توعد بكاش NuGet بس القاعدة ما كانت موجودة للماك.
+**الحل (منفّذ):** ملف `tool_caches.rs`: sccache و ccache و golangci-lint و pre-commit و Trivy (وحدة `tool_caches`)، و Helm و kubectl و minikube (`devops`)، و Kotlin/Native (`android`)، و Ivy و Coursier (`java`)، و Expo و node-gyp و Prisma و TypeScript (`node`)، و Bundler و RubyGems و pyenv و NuGet. ملفات الدخول والإعدادات المجاورة (`~/.kube/config` و `~/.expo/state.json`...) محمية، ونسخ Java مال Coursier كذلك.
+**متى نعتبرها خلصت:** الاختبارات تطلّع كل كاش بمستواه، وما يطلع ولا ينمسح أي مسار محمي.
+**المصادر:** [sccache](https://github.com/mozilla/sccache/blob/main/docs/Local.md) · [Kotlin/Native](https://slack-chats.kotlinlang.org/t/27080030/any-issues-with-deleting-konan-folder-mine-is-currently-taki) · [pre-commit](https://github.com/pre-commit/pre-commit/blob/main/pre_commit/store.py) · [Expo](https://github.com/expo/expo/blob/main/packages/%40expo/cli/src/utils/downloadExpoGoAsync.ts)
+
+### 2.25 المسار الصحيح لكاش Adobe
+**المشكلة:** قاعدة Adobe على الماك تفحص `~/Library/Caches/Adobe/Common`، بينما Premiere و After Effects يخزنون الكاش بـ `~/Library/Application Support/Adobe/Common`، فالبطاقة ما كانت تطلّعه.
+**الحل (منفّذ):** قاعدتين Review للمجلدين `Media Cache Files` و `Media Cache`، ينقفلون لو Premiere أو After Effects شغّال. بقية `Common` (مثل قوالب المستخدم) ما تنعرض.
+**متى نعتبرها خلصت:** الاختبار يطلّع المجلدين بس.
+**المصدر:** [Adobe](https://community.adobe.com/questions-729/faq-how-to-clear-your-media-cache-in-premiere-pro-1361435)
+
+### 2.26 بقايا التطبيقات المحذوفة
+**المشكلة:** حذف تطبيق بسحبه للسلة يترك مجلداته بـ `~/Library/Application Support` و `Containers` و `Caches`.
+**الحل المقترح:** نقرأ معرّفات التطبيقات المثبتة من `Info.plist`، ونعرض المجلدات اللي ما الها تطبيق. الخطر: هذي المجلدات ممكن تحتوي بيانات المستخدم، والتطبيق ممكن يكون مثبت على قرص خارجي أو أداة سطر أوامر. لذلك كلها Danger وللسلة فقط.
+**متى نعتبرها خلصت:** اختبار: تطبيق مثبت بأي مكان معروف ما تطلع مجلداته أبداً.
+
+### 2.27 نسخ محاكيات الاختبارات XCTestDevices
+**المشكلة:** الاختبارات المتوازية بـ Xcode تترك نسخ محاكيات بـ `~/Library/Developer/XCTestDevices`.
+**ليش ما انعملت:** النسخ تتشارك نفس المساحة (APFS clones). [قياس منشور](https://backspace.tedydev.com/guides/xcode-simulators-disk-space/): 1.4 TB حسب `du` ومسحها ما حرر تقريباً شي. لازم أول نعرف نقيس المساحة الفعلية، وإلا نعرض رقم غلط. المسح يكون بـ `xcrun simctl --set testing delete all`.
+**متى نعتبرها خلصت:** الحجم المعروض يطابق المساحة اللي تتحرر فعلاً على ماك حقيقي.
 
 ## المرحلة 3: معمارية المحرك
 

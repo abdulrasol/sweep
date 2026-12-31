@@ -25,7 +25,9 @@ mod ai_models;
 mod ai_rules;
 mod android;
 mod brew;
+mod browsers;
 mod conda;
+mod containers;
 mod dart;
 mod docker;
 mod duplicates;
@@ -37,6 +39,9 @@ mod node;
 mod rust;
 mod simulators;
 mod system;
+#[cfg(all(test, unix))]
+mod test_util;
+mod tool_caches;
 mod versions;
 
 use native_commands::NativeCommand;
@@ -247,6 +252,13 @@ static PROJECT_RULES: &[ProjectRule] = &[
             t(".cache", Safe),
             t(".pnpm-store", Safe),
             t("dist", Review),
+            t(".nuxt", Safe),
+            t(".output", Review),
+            t(".svelte-kit", Safe),
+            t(".parcel-cache", Safe),
+            t(".angular/cache", Safe),
+            // Not `.turbo` itself: it can hold the project's remote cache settings.
+            t(".turbo/cache", Safe),
         ],
         blocked_if_running: &[],
     },
@@ -337,7 +349,13 @@ static PROJECT_RULES: &[ProjectRule] = &[
             "settings.gradle.kts",
         ],
         label: "Gradle Build",
-        targets: &[t("build", Safe), t(".gradle", Safe), t("app/build", Safe)],
+        targets: &[
+            t("build", Safe),
+            t(".gradle", Safe),
+            t("app/build", Safe),
+            t(".cxx", Safe),
+            t("app/.cxx", Safe),
+        ],
         blocked_if_running: &["studio"],
     },
     ProjectRule {
@@ -414,6 +432,91 @@ static PROJECT_RULES: &[ProjectRule] = &[
             t(".aider.chat.history.md", Danger),
         ],
         blocked_if_running: &["aider"],
+    },
+    // Build output of more languages and tools (PLAN 2.23).
+    ProjectRule {
+        module: "xcode",
+        name: "Swift Package",
+        markers: &["Package.swift"],
+        label: "Swift Build",
+        targets: &[t(".build", Safe)],
+        blocked_if_running: &["swift-build", "Xcode"],
+    },
+    ProjectRule {
+        module: "xcode",
+        name: "Carthage",
+        markers: &["Cartfile"],
+        label: "Carthage Build",
+        targets: &[t("Carthage/Build", Review)],
+        blocked_if_running: &["Xcode", "carthage"],
+    },
+    ProjectRule {
+        module: "cocoapods",
+        name: "CocoaPods",
+        markers: &["Podfile"],
+        label: "Pods",
+        targets: &[t("Pods", Safe)],
+        blocked_if_running: &["Xcode"],
+    },
+    ProjectRule {
+        module: "java",
+        name: "Maven",
+        markers: &["pom.xml"],
+        label: "Maven Build",
+        targets: &[t("target", Review)],
+        blocked_if_running: &["mvn"],
+    },
+    ProjectRule {
+        module: "java",
+        name: "Scala / sbt",
+        markers: &["build.sbt"],
+        label: "sbt Build",
+        targets: &[t("target", Review), t("project/target", Review)],
+        blocked_if_running: &["sbt"],
+    },
+    ProjectRule {
+        module: "devops",
+        name: "Terraform",
+        markers: &["*.tf"],
+        label: "Terraform Providers",
+        targets: &[t(".terraform/providers", Review)],
+        blocked_if_running: &["terraform"],
+    },
+    ProjectRule {
+        module: "more_languages",
+        name: "Elixir",
+        markers: &["mix.exs"],
+        label: "Mix Build",
+        targets: &[t("_build", Safe), t("deps", Review)],
+        blocked_if_running: &["beam.smp"],
+    },
+    ProjectRule {
+        module: "more_languages",
+        name: "Zig",
+        markers: &["build.zig"],
+        label: "Zig Build",
+        targets: &[
+            t(".zig-cache", Safe),
+            t("zig-cache", Safe),
+            t("zig-out", Review),
+        ],
+        blocked_if_running: &["zig"],
+    },
+    ProjectRule {
+        module: "more_languages",
+        name: "Haskell",
+        markers: &["*.cabal", "stack.yaml", "cabal.project"],
+        label: "Haskell Build",
+        targets: &[t("dist-newstyle", Safe), t(".stack-work", Safe)],
+        blocked_if_running: &["ghc"],
+    },
+    ProjectRule {
+        module: "more_languages",
+        name: "Godot",
+        markers: &["project.godot"],
+        label: "Godot Import Cache",
+        targets: &[t(".godot", Review)],
+        blocked_if_running: &["Godot"],
     },
     // Go builds nothing inside the project tree; its caches are global (PLAN 2.10).
     // Python and AI project rules were removed: `envs/`, `pkgs/`, `outputs/`, `runs/` are
@@ -1620,6 +1723,17 @@ const SKIP_DIRS: &[&str] = &[
     ".pnpm-store",
     // Nuxt's generated build output; like `.next`, never holds a project of its own.
     ".nuxt",
+    // Downloads and build output of the tools in PLAN 2.23. `.build/checkouts` holds
+    // whole Swift packages that are not the user's projects.
+    ".build",
+    ".terraform",
+    ".svelte-kit",
+    ".turbo",
+    ".parcel-cache",
+    ".angular",
+    ".zig-cache",
+    ".stack-work",
+    ".godot",
     "Library",
     ".Trash",
 ];
@@ -1804,6 +1918,10 @@ pub fn scan_directory_with_options(
     if (hooks.cancelled)() {
         return None;
     }
+    containers::collect(env, &enabled, &mut candidates);
+    if (hooks.cancelled)() {
+        return None;
+    }
 
     (hooks.progress)(ScanProgress::Phase {
         label: "Searching your projects".to_string(),
@@ -1948,7 +2066,7 @@ fn module_group(module: &str) -> &'static str {
         "ai_assistants" | "ai" => "AI Tools",
         "editors" => "Editors",
         "system" => "System",
-        "os_system" | "social" | "adobe" | "work_apps" => "System & Apps",
+        "os_system" | "social" | "adobe" | "work_apps" | "browsers" => "System & Apps",
         "java" => "Java",
         "devops" => "DevOps",
         _ => "Dev Tools",
@@ -1959,7 +2077,9 @@ fn collect_global(env: &Env, enabled: &HashSet<&str>, out: &mut Vec<Candidate>) 
     let rules = GLOBAL_RULES
         .iter()
         .chain(ai_rules::ai_rules())
-        .chain(editors::editor_rules());
+        .chain(editors::editor_rules())
+        .chain(browsers::rules())
+        .chain(tool_caches::rules());
     for rule in rules.filter(|r| enabled.contains(r.module)) {
         for path in expand(&env.home, rule.home_rel) {
             if rule.split_children {
@@ -2636,6 +2756,8 @@ pub fn protected_paths(home: &Path) -> Vec<PathBuf> {
     v.extend(ai_rules::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(editors::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(ai_models::PROTECTED.iter().map(|rel| home.join(rel)));
+    v.extend(browsers::PROTECTED.iter().map(|rel| home.join(rel)));
+    v.extend(tool_caches::PROTECTED.iter().map(|rel| home.join(rel)));
     // Compare against canonical forms too (/var -> /private/var on macOS).
     let canon: Vec<PathBuf> = v.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
     v.extend(canon);
@@ -2931,6 +3053,124 @@ mod tests {
             .iter()
             .all(|p| p.ends_with("build") || p.ends_with(".dart_tool")));
         assert!(r.items.iter().all(|i| i.item.status == Safe));
+    }
+
+    #[test]
+    fn more_project_build_folders_found() {
+        let d = TempDir::new().unwrap();
+        let p = d.path();
+        let cases: &[(&str, &str, &str, &[(&str, Safety)])] = &[
+            ("xcode", "swift", "Package.swift", &[(".build", Safe)]),
+            (
+                "xcode",
+                "carthage",
+                "Cartfile",
+                &[("Carthage/Build", Review)],
+            ),
+            ("cocoapods", "ios", "Podfile", &[("Pods", Safe)]),
+            ("java", "maven", "pom.xml", &[("target", Review)]),
+            (
+                "java",
+                "sbt",
+                "build.sbt",
+                &[("target", Review), ("project/target", Review)],
+            ),
+            (
+                "devops",
+                "infra",
+                "main.tf",
+                &[(".terraform/providers", Review)],
+            ),
+            (
+                "more_languages",
+                "elixir",
+                "mix.exs",
+                &[("_build", Safe), ("deps", Review)],
+            ),
+            (
+                "more_languages",
+                "zig",
+                "build.zig",
+                &[(".zig-cache", Safe), ("zig-out", Review)],
+            ),
+            (
+                "more_languages",
+                "haskell",
+                "app.cabal",
+                &[("dist-newstyle", Safe), (".stack-work", Safe)],
+            ),
+            (
+                "more_languages",
+                "godot",
+                "project.godot",
+                &[(".godot", Review)],
+            ),
+            (
+                "node",
+                "web",
+                "package.json",
+                &[
+                    (".nuxt", Safe),
+                    (".output", Review),
+                    (".svelte-kit", Safe),
+                    (".parcel-cache", Safe),
+                    (".angular/cache", Safe),
+                    (".turbo/cache", Safe),
+                ],
+            ),
+            ("android", "ndk", "build.gradle", &[(".cxx", Safe)]),
+        ];
+        let mut expected = 0;
+        for (_, dir, marker, targets) in cases {
+            write(&p.join(dir).join(marker), 10);
+            for (target, _) in *targets {
+                write(&p.join(dir).join(target).join("out"), 5000);
+                expected += 1;
+                // Negative: the same folder without the project file next to it.
+                write(&p.join("plain").join(dir).join(target).join("out"), 5000);
+            }
+        }
+        // Negative: settings, state and sources that sit next to the targets.
+        for keep in [
+            "infra/.terraform/terraform.tfstate",
+            "infra/.terraform/environment",
+            "infra/terraform.tfstate",
+            "web/.turbo/config.json",
+            "carthage/Carthage/Checkouts/Lib/a.swift",
+            "sbt/project/plugins.sbt",
+        ] {
+            write(&p.join(keep), 5000);
+        }
+
+        let modules: Vec<&str> = cases.iter().map(|c| c.0).collect();
+        let r = scan(p, &modules);
+        for (module, dir, _, targets) in cases {
+            for (target, safety) in *targets {
+                let suffix = format!("{}/{dir}/{target}", p.display());
+                let item = &find(&r, &suffix).unwrap_or_else(|| panic!("{suffix}")).item;
+                assert_eq!((item.status, item.module.as_str()), (*safety, *module));
+            }
+        }
+        assert_eq!(r.items.len(), expected, "{:?}", paths(&r));
+    }
+
+    #[test]
+    fn new_project_targets_respect_git_and_downloaded_packages() {
+        let d = TempDir::new().unwrap();
+        let p = d.path().join("app");
+        write(&p.join("Podfile"), 10);
+        write(&p.join("Pods/Lib/a.m"), 5000);
+        write(&p.join("Package.swift"), 10);
+        // A downloaded package is part of `.build`, not a project of its own.
+        write(&p.join(".build/checkouts/dep/Package.swift"), 10);
+        write(&p.join(".build/checkouts/dep/.build/x"), 5000);
+        git(&p, &["init", "-q"]);
+        git(&p, &["add", "Podfile", "Package.swift", "Pods"]);
+
+        let r = scan(d.path(), &["cocoapods", "xcode"]);
+        // Negative: Pods committed to git is never listed.
+        assert_eq!(r.items.len(), 1, "{:?}", paths(&r));
+        assert!(find(&r, "app/.build").is_some());
     }
 
     #[test]

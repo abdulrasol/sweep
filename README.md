@@ -66,7 +66,7 @@ These rules live in the Rust engine, not just in the interface:
 
 ## What it cleans
 
-75 rules across 27 tools. Paths that don’t exist on your Mac are skipped. Click a group to expand it.
+More than 100 rules across more than 40 tools. Paths that don’t exist on your Mac are skipped. Click a group to expand it.
 
 <details>
 <summary><b>Inside your projects</b></summary>
@@ -97,6 +97,14 @@ These rules live in the Rust engine, not just in the interface:
 |  | Bundled gems | `vendor/bundle` | 🟡 Review |
 | **.NET / C#** | Build binaries | `bin, obj` | 🟢 Safe |
 | **C++ / CMake** | CMake build folders | `build, cmake-build-debug, cmake-build-release` | 🟢 Safe |
+| **Swift, CocoaPods, Carthage** | SwiftPM build, Pods | `.build, Pods` | 🟢 Safe |
+|  | Carthage builds | `Carthage/Build` | 🟡 Review |
+| **Web frameworks** | Nuxt, SvelteKit, Parcel, Angular and Turborepo caches | `.nuxt, .svelte-kit, .parcel-cache, .angular/cache, .turbo/cache` | 🟢 Safe |
+| **Maven, sbt** | Build output | `target, project/target` | 🟡 Review |
+| **Terraform** | Downloaded providers (state is never touched) | `.terraform/providers` | 🟡 Review |
+| **Elixir, Zig, Haskell** | Build output | `_build, .zig-cache, dist-newstyle, .stack-work` | 🟢 Safe |
+|  | Elixir packages, Zig output | `deps, zig-out` | 🟡 Review |
+| **Godot** | Import cache | `.godot` | 🟡 Review |
 | **Unity** | Library, Temp, Obj, Logs | `<project>/Library …` | 🔴 Danger |
 | **Unreal Engine** | Intermediate, Saved, Binaries, DerivedDataCache | `<project>/Intermediate …` | 🔴 Danger |
 
@@ -117,6 +125,7 @@ These rules live in the Rust engine, not just in the interface:
 |  | Simulator runtimes | `xcrun simctl runtime delete` | 🟡 Review |
 | **CocoaPods** | Download cache | `~/Library/Caches/CocoaPods` | 🟢 Safe |
 |  | Spec repos | `~/.cocoapods/repos` | 🟡 Review |
+| **Device firmware** | iPhone, iPad and Apple TV `.ipsw` files | `~/Library/iTunes/* Software Updates` | 🟡 Review |
 | **Device backups** | iPhone and iPad backups | `~/Library/Application Support/MobileSync/Backup` | 🔴 Danger |
 
 </details>
@@ -142,6 +151,14 @@ These rules live in the Rust engine, not just in the interface:
 |  | Gradle caches | `~/.gradle/caches` | 🟡 Review |
 |  | Emulator images (AVD) | `~/.android/avd` | 🟡 Review |
 | **PHP** | Composer cache | `~/Library/Caches/composer` | 🟢 Safe |
+| **Compiler and lint caches** | sccache, ccache, golangci-lint | `~/Library/Caches/Mozilla.sccache …` | 🟢 Safe |
+|  | pre-commit environments, Trivy databases | `~/.cache/pre-commit …` | 🟡 Review |
+| **Kubernetes** | kubectl and Helm caches | `~/.kube/cache, ~/Library/Caches/helm` | 🟢 Safe |
+|  | minikube downloads | `~/.minikube/cache` | 🟡 Review |
+| **Kotlin/Native** | Compilers and libraries | `~/.konan` | 🟡 Review |
+| **Ivy, Coursier** | Dependencies | `~/.ivy2/cache, ~/Library/Caches/Coursier/v1` | 🟡 Review |
+| **Expo, Prisma, node-gyp, TypeScript** | Downloads | `~/.expo/ios-simulator-app-cache …` | 🟢 Safe |
+| **Ruby, pyenv, NuGet** | Downloaded packages and archives | `~/.bundle/cache, ~/.pyenv/cache, ~/.nuget/packages` | 🟢 Safe |
 | **Homebrew** | Old versions (brew cleanup) | `brew cleanup` | 🟡 Review |
 | **Docker** | Build cache (docker builder prune) | `docker builder prune` | 🟢 Safe |
 |  | Stopped containers, unused images | `docker container / image prune` | 🟡 Review |
@@ -185,10 +202,15 @@ These rules live in the Rust engine, not just in the interface:
 |---|---|---|---|
 | **macOS** | Your app logs and crash reports | `~/Library/Logs` | 🟢 Safe |
 |  | App caches, one by one | `~/Library/Caches/*` | 🟡 Review |
+|  | App Store app caches, one by one | `~/Library/Containers/*/Data/Library/Caches/*` | 🟡 Review |
 |  | Trash | `~/.Trash` | 🟡 Review |
 |  | Old files in Downloads | `~/Downloads/*` | 🟡 Review |
+| **Browsers** | Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera caches | `~/Library/Caches/Google/Chrome …` | 🟢 Safe |
+|  | Chrome’s on-device AI model | `~/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel` | 🟡 Review |
+|  | Passwords, bookmarks, cookies and history are never touched |  | 🛡️ Never touched |
 | **Apps** | Discord, Spotify caches | `~/Library/…/discord/Cache` | 🟢 Safe |
 |  | Telegram media | `Telegram media folders` | 🟡 Review |
+|  | Adobe media cache | `~/Library/Application Support/Adobe/Common/Media Cache Files` | 🟡 Review |
 |  | Vagrant boxes | `~/.vagrant.d/boxes` | 🔴 Danger |
 
 </details>
