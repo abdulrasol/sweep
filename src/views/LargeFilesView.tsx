@@ -139,7 +139,7 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm font-medium truncate" title={item.path}>{fileName(item.path)}</span>
+          <span className="text-sm font-medium truncate" title={item.path}><bdi dir="ltr">{fileName(item.path)}</bdi></span>
           <span className="text-[11px] px-1.5 py-0.5 rounded bg-fill text-muted shrink-0">{item.file_type}</span>
         </div>
         <div className="text-xs text-muted truncate font-mono rtl:text-end" dir="ltr" title={item.path}>{parentPath(item.path)}</div>

@@ -221,7 +221,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onRe
                 </span>
                 <div className="min-w-0">
                   <div className={`text-sm truncate ${s.kind === 'pending' || s.kind === 'skipped' ? 'text-muted' : 'font-medium'}`}>
-                    {name(item.path)}
+                    <bdi dir="ltr">{name(item.path)}</bdi>
                     <span className="ms-2 text-xs font-normal text-muted">{item.file_type || item.type}</span>
                   </div>
                   <div className="text-[11px] font-mono text-muted truncate rtl:text-end" dir="ltr" title={item.path}>{parentPath(item.path)}</div>
