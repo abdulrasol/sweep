@@ -97,6 +97,14 @@ These rules live in the Rust engine, not just in the interface:
 |  | Bundled gems | `vendor/bundle` | 🟡 Review |
 | **.NET / C#** | Build binaries | `bin, obj` | 🟢 Safe |
 | **C++ / CMake** | CMake build folders | `build, cmake-build-debug, cmake-build-release` | 🟢 Safe |
+| **Swift, CocoaPods, Carthage** | SwiftPM build, Pods | `.build, Pods` | 🟢 Safe |
+|  | Carthage builds | `Carthage/Build` | 🟡 Review |
+| **Web frameworks** | Nuxt, SvelteKit, Parcel, Angular and Turborepo caches | `.nuxt, .svelte-kit, .parcel-cache, .angular/cache, .turbo/cache` | 🟢 Safe |
+| **Maven, sbt** | Build output | `target, project/target` | 🟡 Review |
+| **Terraform** | Downloaded providers (state is never touched) | `.terraform/providers` | 🟡 Review |
+| **Elixir, Zig, Haskell** | Build output | `_build, .zig-cache, dist-newstyle, .stack-work` | 🟢 Safe |
+|  | Elixir packages, Zig output | `deps, zig-out` | 🟡 Review |
+| **Godot** | Import cache | `.godot` | 🟡 Review |
 | **Unity** | Library, Temp, Obj, Logs | `<project>/Library …` | 🔴 Danger |
 | **Unreal Engine** | Intermediate, Saved, Binaries, DerivedDataCache | `<project>/Intermediate …` | 🔴 Danger |
 

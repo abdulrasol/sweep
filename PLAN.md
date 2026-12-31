@@ -71,6 +71,7 @@
 - [x] 2.20 المتصفحات ونموذج Chrome المحلي (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
 - [x] 2.21 كاشات تطبيقات App Store (الحاويات) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
 - [x] 2.22 ملفات نظام الآيفون والآيباد (IPSW) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.23 مخرجات بناء لمشاريع أكثر (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
 
 **المرحلة 3: معمارية المحرك**
 
@@ -770,6 +771,12 @@ for e in WalkDir::new(p).follow_links(false) {
 **الحل (منفّذ):** بوحدة `system`: كل ملف `.ipsw` سطر Review من مجلدات `~/Library/iTunes/* Software Updates` ومجلد Apple Configurator. ملفات غير `.ipsw` ما تنعرض.
 **متى نعتبرها خلصت:** الاختبار يطلّع ملفات `.ipsw` بس.
 **المصادر:** [مكان IPSW](https://osxdaily.com/2010/12/08/ipsw-file-location-mac-and-windows) · [Apple Configurator](https://community.jamf.com/t5/jamf-pro/ios-11-3-1-updates-not-caching/m-p/196235)
+
+### 2.23 مخرجات بناء لمشاريع أكثر
+**المشكلة:** مشاريع Swift و CocoaPods (خارج Flutter) و Maven و Terraform وغيرها بدون أي قاعدة، رغم إن مخرجاتها ممكن تكون كبيرة.
+**الحل (منفّذ):** قواعد مشاريع جديدة: `.build` (Swift) و `Carthage/Build` و `Pods` و `target` (Maven و sbt) و `.terraform/providers` ووحدة `more_languages` (Elixir و Zig و Haskell و Godot)، وإضافات لمشاريع Node (Nuxt و SvelteKit و Parcel و Angular و Turborepo) و Android (`.cxx`). كلها تمر بحماية git.
+**متروك عمداً:** `.terraform/terraform.tfstate` و `.turbo/config.json` (إعدادات)، و `.terragrunt-cache` (ممكن يحتوي state محلي)، و `Carthage/Checkouts` (كود).
+**متى نعتبرها خلصت:** الاختبارات تطلّع كل هدف بمستواه، وما تطلع نفس المجلدات بدون ملف المشروع، ولا `Pods` المرفوع على git.
 
 ## المرحلة 3: معمارية المحرك
 

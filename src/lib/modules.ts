@@ -4,7 +4,7 @@ import {
   SiFlutter, SiNodedotjs, SiRust, SiPython, SiDocker, SiHomebrew, SiPhp, SiKotlin, SiGo,
   SiCplusplus, SiUnity, SiDotnet, SiRubyonrails, SiUnrealengine, SiHuggingface, SiVagrant,
   SiDiscord, SiXcode, SiCocoapods, SiOpenjdk, SiTerraform, SiSlack,
-  SiGooglechrome,
+  SiGooglechrome, SiElixir,
 } from 'react-icons/si';
 
 export interface ModuleDef {
@@ -34,14 +34,15 @@ export const PROJECT_MODULES: ModuleDef[] = [
   { id: 'cpp', title: 'C++ / CMake', icon: SiCplusplus, color: '#00599C', description: 'CMake build and out folders.' },
   { id: 'unity', title: 'Unity', icon: SiUnity, color: 'currentColor', description: 'Library and Temp folders in Unity projects.', review: true },
   { id: 'unreal', title: 'Unreal Engine', icon: SiUnrealengine, color: 'currentColor', description: 'Intermediate, Saved and Binaries folders.', review: true },
+  { id: 'more_languages', title: 'Elixir, Zig, Haskell, Godot', icon: SiElixir, color: '#8B5CF6', description: 'Build output and import caches in Elixir, Zig, Haskell and Godot projects.', review: true },
   { id: 'go', title: 'Go', icon: SiGo, color: '#00ADD8', description: 'The Go build cache, and the module cache through go clean -modcache.', review: true },
 ];
 
 export const GLOBAL_MODULES: ModuleDef[] = [
-  { id: 'xcode', title: 'Xcode', icon: SiXcode, color: '#147EFB', description: 'DerivedData, device support, archives, previews, simulators and Swift packages.', review: true },
-  { id: 'cocoapods', title: 'CocoaPods', icon: SiCocoapods, color: '#EE3322', description: 'Pod download cache and spec repos.', review: true },
-  { id: 'java', title: 'Java / Maven', icon: SiOpenjdk, color: '#ED8B00', description: 'Maven local repository.', review: true },
-  { id: 'devops', title: 'Terraform', icon: SiTerraform, color: '#844FBA', description: 'Terraform plugin cache.' },
+  { id: 'xcode', title: 'Xcode', icon: SiXcode, color: '#147EFB', description: 'DerivedData, device support, archives, previews, simulators, and Swift package and Carthage builds in projects.', review: true },
+  { id: 'cocoapods', title: 'CocoaPods', icon: SiCocoapods, color: '#EE3322', description: 'Pods folders in projects, the Pod download cache and spec repos.', review: true },
+  { id: 'java', title: 'Java / Maven', icon: SiOpenjdk, color: '#ED8B00', description: 'Maven and sbt target folders, and the Maven local repository.', review: true },
+  { id: 'devops', title: 'Terraform', icon: SiTerraform, color: '#844FBA', description: 'Downloaded providers in Terraform projects, and the plugin cache. Your state files are never touched.', review: true },
   { id: 'homebrew', title: 'Homebrew', icon: SiHomebrew, color: '#FBB040', description: 'Downloaded bottles, and old versions of installed formulae and casks.', review: true },
   { id: 'ai_assistants', title: 'AI assistants', icon: Bot, color: '#D97757', description: 'Caches from Claude, ChatGPT, Codex, Cursor, Gemini, Copilot and more. Chat history is marked Danger.', review: true },
   { id: 'ai', title: 'AI / ML models', icon: SiHuggingface, color: '#FFB000', description: 'Hugging Face, Ollama, LM Studio and Jan models, one line per model, plus PyTorch caches. Login tokens and keys are never touched.', review: true },
