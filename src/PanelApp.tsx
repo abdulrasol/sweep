@@ -74,7 +74,7 @@ export default function PanelApp() {
   return (
     <div ref={box} className="p-3.5 space-y-2.5">
       {/* A light tint keeps the text readable when the desktop behind the glass is busy. */}
-      <div aria-hidden className="hidden mac:block fixed inset-0 -z-10 rounded-[24px] bg-(--panel-tint)" />
+      <div aria-hidden className="hidden mac:block fixed inset-0 m-0! -z-10 rounded-[24px] bg-(--panel-tint)" />
       <section className="px-2 pt-1.5 space-y-2.5">
         <div className="flex items-baseline justify-between">
           <h1 className="text-[13px] font-semibold">{t('nav.startupDisk')}</h1>
