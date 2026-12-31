@@ -77,6 +77,7 @@
 - [ ] 2.26 بقايا التطبيقات المحذوفة (عالي)
 - [ ] 2.27 نسخ محاكيات الاختبارات XCTestDevices (متوسط)
 - [ ] 2.28 بيانات تطبيقات المحادثة وأي تطبيق يترك ملفات مؤقتة (عالي) (الكود جاهز 2026-12-31، بانتظار فحص على الماك)
+- [x] 2.29 حماية Telegram Lite و Turrit (عالي) (أُنجزت 2027-01-01)
 
 **المرحلة 3: معمارية المحرك**
 
@@ -823,6 +824,11 @@ for e in WalkDir::new(p).follow_links(false) {
 - اسم WhatsApp على الماك يبدي بعلامة اتجاه مخفية، فنشيلها قبل ما نتأكد إن التطبيق مسدود.
 **متى نعتبرها خلصت:** الاختبارات تطلّع كل هدف بمستواه وما تطلع أي محادثة، وفحص على ماك المستخدم يطلّع وسائط WhatsApp.
 **المصادر:** [مجلد وسائط WhatsApp](https://www.macg.co/logiciels/2026/11/whatsapp-sur-mac-attention-au-bogue-qui-transforme-sept-images-en-53-go-312181) · [ليش ما نمسحه بدون تنبيه](https://bytewell.app/help/whatsapp-storage-mac) · [Telegram](https://nektony.com/how-to/clear-telegram-cache)
+
+### 2.29 حماية Telegram Lite و Turrit
+**المشكلة:** الفحص على ماك حقيقي بيّن إن Telegram Lite يخزّن بياناته بـ `~/Library/Containers/org.telegram.desktop`، و Turrit بـ `~/Library/Group Containers/group.com.seastar.turrit`. مفتاح الدخول وقاعدة الرسائل ما كانن بقائمة المحمي، ووسائطهم ما تطلع.
+**الحل (منفّذ):** حماية `key_datas` و `postbox/db` بالمسارين، وعرض الوسائط بدرجة Review.
+**متى نعتبرها خلصت:** الاختبار يرفض حذف أي مجلد يحتوي المفتاح أو قاعدة الرسائل، ويطلّع الوسائط بس.
 
 ## المرحلة 3: معمارية المحرك
 

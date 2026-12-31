@@ -19,6 +19,7 @@ const SOCIAL: &str = "social";
 const OS_SYSTEM: &str = "os_system";
 const WHATSAPP: &[&str] = &["WhatsApp", "WhatsApp Business"];
 const TELEGRAM: &[&str] = &["Telegram", "Telegram Desktop", "Telegram Lite"];
+const TURRIT: &[&str] = &["Turrit"];
 const DISCORD: &[&str] = &["Discord"];
 const SIGNAL: &[&str] = &["Signal"];
 const SPOTIFY: &[&str] = &["Spotify"];
@@ -56,6 +57,9 @@ static RULES: &[GlobalRule] = &[
     rule("Telegram Media", "Library/Group Containers/*.ru.keepcoder.Telegram/*/account-*/postbox/media", "Media Cache", Review, TELEGRAM, TELEGRAM_NOTE),
     // Each extra account has its own folder: user_data#2, user_data#3.
     rule("Telegram Desktop Media", "Library/Application Support/Telegram Desktop/tdata/user_data*", "Media Cache", Review, TELEGRAM, TELEGRAM_NOTE),
+    // Telegram Lite is Telegram Desktop from the App Store, so its data is in a container.
+    rule("Telegram Lite Media", "Library/Containers/org.telegram.desktop/Data/Library/Application Support/Telegram Desktop/tdata/user_data*", "Media Cache", Review, TELEGRAM, TELEGRAM_NOTE),
+    rule("Turrit Media", "Library/Group Containers/group.com.seastar.turrit/telegram-data/account-*/postbox/media", "Media Cache", Review, TURRIT, TELEGRAM_NOTE),
     rule("Discord Cache", "Library/Application Support/discord/Cache", "App Cache", Safe, DISCORD, ELECTRON_NOTE),
     rule("Discord Code Cache", "Library/Application Support/discord/Code Cache", "App Cache", Safe, DISCORD, ELECTRON_NOTE),
     rule("Discord GPU Cache", "Library/Application Support/discord/GPUCache", "App Cache", Safe, DISCORD, ELECTRON_NOTE),
@@ -75,6 +79,8 @@ pub(super) const PROTECTED: &[&str] = &[
     "Library/Group Containers/group.net.whatsapp.WhatsApp*.shared/ChatStorage.sqlite",
     "Library/Group Containers/*.ru.keepcoder.Telegram/*/account-*/postbox/db",
     "Library/Application Support/Telegram Desktop/tdata/key_datas",
+    "Library/Containers/org.telegram.desktop/Data/Library/Application Support/Telegram Desktop/tdata/key_datas",
+    "Library/Group Containers/group.com.seastar.turrit/telegram-data/account-*/postbox/db",
     "Library/Application Support/Signal/sql",
     "Library/Application Support/Signal/attachments.noindex",
     "Library/Messages/chat.db",
@@ -256,6 +262,10 @@ mod tests {
     const TG: &str =
         "Library/Group Containers/6N38VWS5BX.ru.keepcoder.Telegram/appstore/account-1/postbox";
 
+    const LITE: &str = "Library/Containers/org.telegram.desktop/Data/Library/Application Support/Telegram Desktop/tdata";
+    const TURRIT_BOX: &str =
+        "Library/Group Containers/group.com.seastar.turrit/telegram-data/account-1/postbox";
+
     fn age(path: &Path, days: u64) {
         let when = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
         fs::File::open(path).unwrap().set_modified(when).unwrap();
@@ -270,6 +280,8 @@ mod tests {
         let tdata = h.join("Library/Application Support/Telegram Desktop/tdata");
         write(&tdata.join("user_data/cache/0"), 5000);
         write(&tdata.join("user_data#2/cache/0"), 5000);
+        write(&h.join(LITE).join("user_data/cache/0"), 5000);
+        write(&h.join(TURRIT_BOX).join("media/file"), 5000);
         let spotify = h.join("Library/Application Support/Spotify");
         write(&spotify.join("PersistentCache/Storage/ab/x.file"), 5000);
         // Negative: messages, sign-ins, Signal's own attachments and Spotify's settings.
@@ -277,16 +289,24 @@ mod tests {
         write(&h.join(WA).join("Message/other.bin"), 5000);
         write(&h.join(TG).join("db/db_sqlite"), 5000);
         write(&tdata.join("key_datas"), 5000);
+        write(&h.join(LITE).join("key_datas"), 5000);
+        write(&h.join(TURRIT_BOX).join("db/db_sqlite"), 5000);
         let signal = h.join("Library/Application Support/Signal");
         write(&signal.join("attachments.noindex/a/b"), 5000);
         write(&signal.join("sql/db.sqlite"), 5000);
         write(&spotify.join("Users/me/prefs"), 5000);
 
         let r = scan_home(h, &[SOCIAL], &HashSet::new());
-        assert_eq!(r.items.len(), 5);
+        assert_eq!(r.items.len(), 7);
         let media = &find(&r, "Message/Media").unwrap().item;
         assert_eq!(media.status, Danger);
-        for rel in ["postbox/media", "tdata/user_data", "tdata/user_data#2"] {
+        for rel in [
+            &format!("{TG}/media"),
+            "Application Support/Telegram Desktop/tdata/user_data",
+            "tdata/user_data#2",
+            &format!("{LITE}/user_data"),
+            &format!("{TURRIT_BOX}/media"),
+        ] {
             assert_eq!(find(&r, rel).unwrap().item.status, Review, "{rel}");
         }
         assert_eq!(find(&r, "Cache/Storage").unwrap().item.status, Review);
@@ -314,6 +334,8 @@ mod tests {
         write(&home.join(WA).join("ChatStorage.sqlite"), 10);
         write(&home.join(WA).join("Message/Media/1.mp4"), 10);
         write(&home.join(TG).join("db/db_sqlite"), 10);
+        write(&home.join(LITE).join("key_datas"), 10);
+        write(&home.join(TURRIT_BOX).join("db/db_sqlite"), 10);
         let protected = protected_paths(&home);
         let try_remove = |rel: &str| {
             let item = map_item(&home.join(rel), 10).unwrap();
@@ -329,6 +351,9 @@ mod tests {
             WA,
             TG,
             "Library/Group Containers/6N38VWS5BX.ru.keepcoder.Telegram",
+            LITE,
+            "Library/Containers/org.telegram.desktop",
+            "Library/Group Containers/group.com.seastar.turrit",
         ] {
             assert!(try_remove(rel).unwrap_err().contains("protected"), "{rel}");
         }
