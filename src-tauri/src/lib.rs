@@ -397,15 +397,7 @@ async fn cleanup_item(
             .ok_or("This item is not part of the last scan, or is already being removed.")?;
         (item, guard.allowed_roots.clone(), guard.generation)
     };
-    // The user's own files only ever go to the Trash, whatever mode the UI sent.
-    let mode = if matches!(
-        item.item.module.as_str(),
-        "large_files" | "duplicates" | "disk_map"
-    ) {
-        DeleteMode::TrashOnly
-    } else {
-        mode
-    };
+    let mode = cleanup_engine::delete_mode_for(&item.item, mode);
 
     let item_for_task = item.clone();
     let result: Result<Removed, RemovalFailure> = tauri::async_runtime::spawn_blocking(move || {
