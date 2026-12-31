@@ -120,7 +120,7 @@ export default function ReviewView({
   const hiddenSelected = selected.filter(i => !visibleIds.has(i.id)).length;
   const selectable = visible.filter(i => !i.blocked_by);
   const allShown = selectable.length > 0 && selectable.every(i => selectedIds.has(i.id));
-  const forGood = deleteMode === 'permanent' ? selected.length : selected.filter(goesPermanent).length;
+  const forGood = selected.filter(i => goesPermanent(i, deleteMode)).length;
   const maxSize = visible.reduce((m, i) => Math.max(m, i.size_bytes), 1);
   const nowMs = Date.now();
   const filtered = [level, tool, group, type, age].some(f => f !== ALL) || query !== '';

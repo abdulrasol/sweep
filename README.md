@@ -203,13 +203,20 @@ More than 100 rules across more than 40 tools. Paths that don’t exist on your 
 | **macOS** | Your app logs and crash reports | `~/Library/Logs` | 🟢 Safe |
 |  | App caches, one by one | `~/Library/Caches/*` | 🟡 Review |
 |  | App Store app caches, one by one | `~/Library/Containers/*/Data/Library/Caches/*` | 🟡 Review |
+|  | Shared caches of app groups | `~/Library/Group Containers/*/Library/Caches/*` | 🟡 Review |
+|  | Temporary files App Store apps left behind, untouched for a day | `~/Library/Containers/*/Data/tmp/*` | 🟡 Review |
+|  | Caches of any Electron app | `~/Library/Application Support/*/{Cache,Code Cache,GPUCache}` | 🟡 Review |
 |  | Trash | `~/.Trash` | 🟡 Review |
 |  | Old files in Downloads | `~/Downloads/*` | 🟡 Review |
 | **Browsers** | Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera caches | `~/Library/Caches/Google/Chrome …` | 🟢 Safe |
 |  | Chrome’s on-device AI model | `~/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel` | 🟡 Review |
 |  | Passwords, bookmarks, cookies and history are never touched |  | 🛡️ Never touched |
 | **Apps** | Discord, Spotify caches | `~/Library/…/discord/Cache` | 🟢 Safe |
+|  | Signal cache | `~/Library/Application Support/Signal/Cache` | 🟢 Safe |
 |  | Telegram media | `Telegram media folders` | 🟡 Review |
+|  | Spotify songs, including offline downloads | `~/Library/Application Support/Spotify/PersistentCache/Storage` | 🟡 Review |
+|  | WhatsApp media, moved to the Trash only | `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/Message/Media` | 🔴 Danger |
+|  | WhatsApp, Telegram, Signal and Messages conversations |  | 🛡️ Never touched |
 |  | Adobe media cache | `~/Library/Application Support/Adobe/Common/Media Cache Files` | 🟡 Review |
 |  | Vagrant boxes | `~/.vagrant.d/boxes` | 🔴 Danger |
 

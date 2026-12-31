@@ -18,8 +18,8 @@ export default function ConfirmSheet({ items, deleteMode, onCancel, onConfirm }:
   const { t, tn } = useI18n();
   const [typed, setTyped] = useState('');
 
-  const forGood = deleteMode === 'permanent' ? items : items.filter(goesPermanent);
-  const toTrash = deleteMode === 'permanent' ? [] : items.filter(i => !goesPermanent(i));
+  const forGood = items.filter(i => goesPermanent(i, deleteMode));
+  const toTrash = items.filter(i => !goesPermanent(i, deleteMode));
   const dangerCount = items.filter(i => i.status === 'DANGER').length;
   const ready = items.length > 0 && (dangerCount === 0 || typed === 'DELETE');
 

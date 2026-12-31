@@ -272,6 +272,9 @@
       ["Your app logs and crash reports", "~/Library/Logs", "S"],
       ["App caches, one by one", "~/Library/Caches/*", "R"],
       ["App Store app caches, one by one", "~/Library/Containers/*/Data/Library/Caches/*", "R"],
+      ["Shared caches of app groups", "~/Library/Group Containers/*/Library/Caches/*", "R"],
+      ["Temporary files App Store apps left behind, untouched for a day", "~/Library/Containers/*/Data/tmp/*", "R"],
+      ["Caches of any Electron app", "~/Library/Application Support/*/{Cache,Code Cache,GPUCache}", "R"],
       ["Trash", "~/.Trash", "R"],
       ["Old files in Downloads", "~/Downloads/*", "R"]
     ]},
@@ -282,7 +285,11 @@
     ]},
     { group: "System", tool: "Apps", items: [
       ["Discord, Spotify caches", "~/Library/…/discord/Cache", "S"],
+      ["Signal cache", "~/Library/Application Support/Signal/Cache", "S"],
       ["Telegram media", "Telegram media folders", "R"],
+      ["Spotify songs, including offline downloads", "~/Library/Application Support/Spotify/PersistentCache/Storage", "R"],
+      ["WhatsApp media, moved to the Trash only", "~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/Message/Media", "D"],
+      ["WhatsApp, Telegram, Signal and Messages conversations", "", "S", true],
       ["Adobe media cache", "~/Library/Application Support/Adobe/Common/Media Cache Files", "R"],
       ["Vagrant boxes", "~/.vagrant.d/boxes", "D"]
     ]}
