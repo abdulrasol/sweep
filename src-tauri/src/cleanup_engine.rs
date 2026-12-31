@@ -1,7 +1,8 @@
 //! Sweep cleanup engine.
 //!
 //! Safety model (see CLAUDE.md, section 3):
-//! - Project targets are only reported when they contain no git-tracked files.
+//! - Project targets are only reported when they contain no git-tracked files, and
+//!   git is asked again before removal. A repository that cannot be read is refused.
 //! - Directories carrying a valid `CACHEDIR.TAG` are treated as safe caches.
 //! - Deletion goes through `delete_path`, which re-validates the canonical path
 //!   against a fixed deny-list and the roots the scan was allowed to touch.
@@ -96,6 +97,8 @@ pub struct ScannedItem {
     pub canonical: PathBuf,
     pub blocked_if_running: Vec<&'static str>,
     pub action: Action,
+    /// Found inside a project, so git is asked again right before removal (PLAN 0.12).
+    pub in_project: bool,
 }
 
 /// How an item is removed.
@@ -1913,6 +1916,7 @@ pub fn scan_directory_with_options(
                 canonical,
                 blocked_if_running: c.blocked_if_running,
                 action: c.action,
+                in_project: c.project_root.is_some(),
             })
         })
         .collect();
@@ -2271,28 +2275,59 @@ pub(super) fn is_real_dir(p: &Path) -> bool {
     fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
 }
 
-/// Drop project candidates that contain git-tracked files (PLAN 0.3).
+/// Drop project candidates that contain git-tracked files (PLAN 0.3), and the ones
+/// whose repository cannot be read (PLAN 0.12).
 fn drop_git_tracked(candidates: Vec<Candidate>) -> Vec<Candidate> {
-    let mut repos: HashMap<PathBuf, Option<(PathBuf, Vec<String>)>> = HashMap::new();
+    let mut repos: HashMap<PathBuf, GitIndex> = HashMap::new();
     candidates
         .into_iter()
-        .filter(|c| {
-            let Some(root) = &c.project_root else {
-                return true;
-            };
-            let entry = repos
-                .entry(root.clone())
-                .or_insert_with(|| load_repo_index(root));
-            match entry {
-                None => true,
-                Some((workdir, tracked)) => !contains_tracked(workdir, tracked, &c.path),
-            }
-        })
+        .filter(|c| c.project_root.is_none() || git_refusal(&c.path, &mut repos).is_none())
         .collect()
 }
 
-fn load_repo_index(project_root: &Path) -> Option<(PathBuf, Vec<String>)> {
-    let repo = git2::Repository::discover(project_root).ok()?;
+/// What git knows about one repository.
+enum GitIndex {
+    /// The repository exists but its index cannot be read (damaged, or a format
+    /// libgit2 does not support, such as a split or sparse index).
+    Unreadable,
+    /// Tracked paths, sorted and relative to `workdir`.
+    Tracked {
+        workdir: PathBuf,
+        paths: Vec<String>,
+    },
+}
+
+/// Why git forbids removing the project folder or file `path`, or `None` when it may go.
+/// `repos` caches each repository's index by its folder.
+///
+/// Anything that cannot be checked is refused: not knowing whether a file is tracked
+/// must never read as "not tracked".
+fn git_refusal(path: &Path, repos: &mut HashMap<PathBuf, GitIndex>) -> Option<&'static str> {
+    const UNREADABLE: &str = "belongs to a git repository Sweep cannot read";
+    let has_git = |dir: &Path| fs::symlink_metadata(dir.join(".git")).is_ok();
+
+    // The target is a clone or a worktree of its own, e.g. a `gh-pages` checkout in `dist`.
+    // Repositories deeper inside (CMake's `build/_deps/*-src`) are downloads and may go.
+    if has_git(path) {
+        return Some("is a git repository of its own");
+    }
+    let Some(parent) = path.parent().and_then(|p| fs::canonicalize(p).ok()) else {
+        return Some(UNREADABLE);
+    };
+    let repo_dir = parent.ancestors().find(|dir| has_git(dir))?;
+    let index = repos
+        .entry(repo_dir.to_path_buf())
+        .or_insert_with(|| read_git_index(repo_dir).unwrap_or(GitIndex::Unreadable));
+    match index {
+        GitIndex::Unreadable => Some(UNREADABLE),
+        GitIndex::Tracked { workdir, paths } => {
+            contains_tracked(workdir, paths, path).then_some("contains files tracked by git")
+        }
+    }
+}
+
+fn read_git_index(repo_dir: &Path) -> Option<GitIndex> {
+    let repo = git2::Repository::open(repo_dir).ok()?;
     let workdir = fs::canonicalize(repo.workdir()?).ok()?;
     let index = repo.index().ok()?;
     let mut paths: Vec<String> = index
@@ -2300,15 +2335,16 @@ fn load_repo_index(project_root: &Path) -> Option<(PathBuf, Vec<String>)> {
         .map(|e| String::from_utf8_lossy(&e.path).into_owned())
         .collect();
     paths.sort();
-    Some((workdir, paths))
+    Some(GitIndex::Tracked { workdir, paths })
 }
 
+/// True when `path` is tracked or holds a tracked file, and when that cannot be told.
 fn contains_tracked(workdir: &Path, tracked: &[String], path: &Path) -> bool {
     let Ok(canonical) = fs::canonicalize(path) else {
-        return false;
+        return true;
     };
     let Ok(rel) = canonical.strip_prefix(workdir) else {
-        return false;
+        return true;
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
     if rel.is_empty() {
@@ -2687,6 +2723,13 @@ pub fn delete_path_with(
         ));
     }
 
+    // Files may have been added to git since the scan.
+    if item.in_project {
+        if let Some(reason) = git_refusal(path, &mut HashMap::new()) {
+            return Err(format!("{} {reason}. Scan again.", path.display()));
+        }
+    }
+
     // The Trash is used only for a small, real entry that is not the Trash itself.
     // A symlink is always removed as a link, never moved.
     let trash_component = std::ffi::OsStr::new(".Trash");
@@ -2962,6 +3005,101 @@ mod tests {
         assert!(ps[0].ends_with("node_modules"));
     }
 
+    /// A Flutter project whose `build/` is committed.
+    fn repo_with_tracked_build(dir: &Path) {
+        write(&dir.join("pubspec.yaml"), 10);
+        write(&dir.join("build/keep.txt"), 5000);
+        git(dir, &["init", "-q"]);
+        git(dir, &["add", "-f", "."]);
+        git(dir, &["commit", "-qm", "init"]);
+    }
+
+    #[test]
+    fn unreadable_git_index_hides_project_items() {
+        let d = TempDir::new().unwrap();
+
+        let split = d.path().join("split");
+        repo_with_tracked_build(&split);
+        git(&split, &["update-index", "--split-index"]);
+
+        let sparse = d.path().join("sparse");
+        repo_with_tracked_build(&sparse);
+        write(&sparse.join("other/a"), 10);
+        git(&sparse, &["add", "."]);
+        git(&sparse, &["commit", "-qm", "more"]);
+        git(
+            &sparse,
+            &[
+                "sparse-checkout",
+                "set",
+                "--cone",
+                "--sparse-index",
+                "build",
+            ],
+        );
+
+        let damaged = d.path().join("damaged");
+        repo_with_tracked_build(&damaged);
+        fs::write(damaged.join(".git/index"), b"junk").unwrap();
+
+        // A repository git itself cannot open.
+        let broken = d.path().join("broken");
+        repo_with_tracked_build(&broken);
+        fs::remove_file(broken.join(".git/HEAD")).unwrap();
+
+        // A project without git is not affected.
+        let plain = d.path().join("plain");
+        write(&plain.join("pubspec.yaml"), 10);
+        write(&plain.join("build/x"), 5000);
+
+        assert_eq!(
+            paths(&scan(d.path(), &["flutter"])),
+            vec![plain.join("build").to_string_lossy().into_owned()]
+        );
+    }
+
+    #[test]
+    fn a_checkout_used_as_a_target_is_kept_but_nested_downloads_may_go() {
+        let d = TempDir::new().unwrap();
+        let app = d.path().join("app");
+        write(&app.join("pubspec.yaml"), 10);
+        fs::write(app.join(".gitignore"), "build/\n").unwrap();
+        git(&app, &["init", "-q"]);
+        git(&app, &["add", "."]);
+        git(&app, &["commit", "-qm", "init"]);
+        git(&app, &["worktree", "add", "-q", "-b", "pages", "build"]);
+        write(&app.join("build/unsaved.txt"), 5000);
+        assert!(scan(d.path(), &["flutter"]).items.is_empty());
+
+        // CMake FetchContent clones its dependencies below `build/_deps`.
+        let c = TempDir::new().unwrap();
+        write(&c.path().join("CMakeLists.txt"), 10);
+        write(&c.path().join("build/_deps/fmt-src/a.cc"), 5000);
+        git(&c.path().join("build/_deps/fmt-src"), &["init", "-q"]);
+        assert_eq!(scan(c.path(), &["cpp"]).items.len(), 1);
+    }
+
+    #[test]
+    fn files_tracked_after_the_scan_are_not_removed() {
+        let d = TempDir::new().unwrap();
+        let base = fs::canonicalize(d.path()).unwrap();
+        write(&base.join("pubspec.yaml"), 10);
+        write(&base.join("build/x"), 5000);
+        git(&base, &["init", "-q"]);
+        let r = scan(&base, &["flutter"]);
+        assert_eq!(r.items.len(), 1);
+
+        git(&base, &["add", "-f", "build"]);
+        let err = delete_permanently(&r.items[0], &r.allowed_roots, &[]).unwrap_err();
+        assert!(err.contains("tracked by git"), "{err}");
+        assert!(base.join("build/x").exists());
+
+        // Once git forgets it, the same item can go.
+        git(&base, &["rm", "-rq", "--cached", "build"]);
+        delete_permanently(&r.items[0], &r.allowed_roots, &[]).unwrap();
+        assert!(!base.join("build").exists());
+    }
+
     /// A scan whose base is the home folder itself, or a folder in it (PLAN 0.11).
     fn scan_in_home(base: &Path, home: &Path, module: &str) -> Vec<String> {
         let env = Env {
@@ -3229,6 +3367,7 @@ mod tests {
             canonical: fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
             blocked_if_running: vec![],
             action: Action::DeletePath,
+            in_project: false,
         }
     }
 

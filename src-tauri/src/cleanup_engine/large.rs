@@ -270,6 +270,7 @@ pub(super) fn build_item(
         canonical,
         blocked_if_running: Vec::new(),
         action: Action::DeletePath,
+        in_project: false,
     })
 }
 
