@@ -3,7 +3,7 @@ import { ArrowUp, Check, File as FileIcon, Folder, FolderOpen, Home, Loader2, Or
 import { invoke, formatBytes } from '../lib/tauri';
 import { layoutBubbles } from '../lib/bubbles';
 import { cacheMap, clearDiskMapCache, getCachedMap } from '../lib/diskMapCache';
-import { baseName, safeBytesIn, tildePath } from '../lib/paths';
+import { baseName, ltr, safeBytesIn, tildePath } from '../lib/paths';
 import { useI18n } from '../i18n';
 import { Checkbox, Liquid, PageHeader, Segmented } from '../components/ui';
 import TrashBar from '../components/TrashBar';
@@ -243,6 +243,7 @@ export default function DiskMapView({ scanPath, found, onStartCleaning, onReview
               return (
                 <button
                   key={p}
+                  dir="ltr"
                   onClick={() => goTo(i)}
                   disabled={last || busy}
                   title={tildePath(p)}
@@ -361,7 +362,7 @@ export default function DiskMapView({ scanPath, found, onStartCleaning, onReview
       <div className="shrink-0 px-3.5 pb-3.5">
         {chosen.length > 0 ? (
           <TrashBar
-            title={`${tn('map.selected', chosen.length)}: ${chosen.map(e => e.name).join(', ')}`}
+            title={`${tn('map.selected', chosen.length)}: ${chosen.map(e => ltr(e.name)).join(', ')}`}
             note={t('map.selectedNote', { size: formatBytes(chosen.reduce((s, e) => s + e.size, 0)) })}
             prompt={t('map.typeDelete')}
             action={t('map.moveToTrash')}
@@ -374,7 +375,7 @@ export default function DiskMapView({ scanPath, found, onStartCleaning, onReview
             {current ? (
               <>
                 <div className="flex-1 min-w-0" aria-live="polite">
-                  <div className="text-[15px] font-semibold truncate"><bdi>{current.name}</bdi>, {formatBytes(current.size)}</div>
+                  <div className="text-[15px] font-semibold truncate"><bdi dir="ltr">{current.name}</bdi>, {formatBytes(current.size)}</div>
                   <div className="text-xs text-muted truncate">
                     {t('map.share', { value: share(current.size).toFixed(share(current.size) < 10 ? 1 : 0) })}
                     {safeOf(current.path) > 0 && `. ${t('map.safe', { size: formatBytes(safeOf(current.path)) })}`}

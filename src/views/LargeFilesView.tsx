@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FolderOpen, Home, Loader2 } from 'lucide-react';
 import { invoke, formatBytes } from '../lib/tauri';
 import { formatAge } from '../lib/age';
-import { baseName as fileName, parentPath, tildePath } from '../lib/paths';
+import { baseName as fileName, ltr, parentPath, tildePath } from '../lib/paths';
 import { useI18n, type MessageKey } from '../i18n';
 import { Checkbox, PageHeader, Segmented } from '../components/ui';
 import TrashBar from '../components/TrashBar';
@@ -124,7 +124,7 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
   const chosen = flat.filter(i => selected.has(i.id));
   const chosenBytes = chosen.reduce((sum, i) => sum + i.size_bytes, 0);
   const nowMs = Date.now();
-  const where = searchedFolder ? tildePath(searchedFolder) : t('large.yourHome');
+  const where = searchedFolder ? ltr(tildePath(searchedFolder)) : t('large.yourHome');
   const wastedTotal = (groups ?? []).reduce((sum, g) => sum + g.wasted, 0);
 
   const renderRow = (item: CleanupItem, lastCopy: boolean) => (
@@ -139,7 +139,7 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm font-medium truncate" title={item.path}>{fileName(item.path)}</span>
+          <span dir="ltr" className="text-sm font-medium truncate" title={item.path}>{fileName(item.path)}</span>
           <span className="text-[11px] px-1.5 py-0.5 rounded bg-fill text-muted shrink-0">{item.file_type}</span>
         </div>
         <div className="text-xs text-muted truncate font-mono rtl:text-end" dir="ltr" title={item.path}>{parentPath(item.path)}</div>

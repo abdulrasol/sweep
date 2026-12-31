@@ -3,7 +3,7 @@ import { Check, X, Loader2, Square, RefreshCw } from 'lucide-react';
 import { invoke, formatBytes, splitBytes } from '../lib/tauri';
 import { useI18n } from '../i18n';
 import { clearDiskMapCache } from '../lib/diskMapCache';
-import { parentPath, tildePath, baseName as name } from '../lib/paths';
+import { ltr, parentPath, tildePath, baseName as name } from '../lib/paths';
 import { Orb, PageHeader } from '../components/ui';
 
 interface ExecutionViewProps {
@@ -119,7 +119,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onRe
     : tn('exec.cleaning', total);
 
   const subtitle = running
-    ? t('exec.removing', { path: tildePath(items[current]?.path ?? '') })
+    ? t('exec.removing', { path: ltr(tildePath(items[current]?.path ?? '')) })
     : tn('exec.removed', total, { done: doneCount }) + (failed ? t('exec.failedNote') : '');
 
   const [freedValue, freedUnit] = splitBytes(freed);
@@ -221,15 +221,15 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onRe
                 </span>
                 <div className="min-w-0">
                   <div className={`text-sm truncate ${s.kind === 'pending' || s.kind === 'skipped' ? 'text-muted' : 'font-medium'}`}>
-                    {name(item.path)}
-                    <span className="ms-2 text-xs font-normal text-muted">{item.file_type || item.type}</span>
+                    <bdi dir="ltr">{name(item.path)}</bdi>{' '}
+                    <bdi className="ms-1 text-xs font-normal text-muted">{item.file_type || item.type}</bdi>
                   </div>
                   <div className="text-[11px] font-mono text-muted truncate rtl:text-end" dir="ltr" title={item.path}>{parentPath(item.path)}</div>
                   {s.kind === 'failed' && (
                     <p className="mt-1 text-xs text-error">
                       {s.freed > 0
                         ? t('exec.partly', { size: formatBytes(s.freed), error: s.error })
-                        : s.error}
+                        : <bdi>{s.error}</bdi>}
                     </p>
                   )}
                 </div>
