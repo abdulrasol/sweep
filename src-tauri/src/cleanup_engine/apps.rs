@@ -17,7 +17,7 @@ pub(super) const CHAT_MEDIA: &str = "Chat Media";
 
 const SOCIAL: &str = "social";
 const OS_SYSTEM: &str = "os_system";
-const WHATSAPP: &[&str] = &["WhatsApp", "WhatsApp Business"];
+pub(super) const WHATSAPP: &[&str] = &["WhatsApp", "WhatsApp Business"];
 const TELEGRAM: &[&str] = &["Telegram", "Telegram Desktop", "Telegram Lite"];
 const TURRIT: &[&str] = &["Turrit"];
 const DISCORD: &[&str] = &["Discord"];

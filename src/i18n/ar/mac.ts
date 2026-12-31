@@ -31,6 +31,7 @@ export const mac: Record<string, string> = {
   'menu.scan': 'الفحص',
   'menu.review': 'المراجعة',
   'menu.large': 'الملفات الكبيرة',
+  'menu.apps': 'التطبيقات',
   'menu.map': 'خريطة القرص',
   'menu.history': 'السجل',
   'menu.toggle-theme': 'بدّل بين الفاتح والداكن',

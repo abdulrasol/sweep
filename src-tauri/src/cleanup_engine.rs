@@ -27,6 +27,7 @@ mod android;
 mod apps;
 mod brew;
 mod browsers;
+pub mod chat_files;
 mod conda;
 mod containers;
 mod dart;
@@ -43,6 +44,7 @@ mod system;
 #[cfg(all(test, unix))]
 mod test_util;
 mod tool_caches;
+pub mod uninstall;
 mod versions;
 
 use native_commands::NativeCommand;
@@ -2977,7 +2979,7 @@ fn visible_name(name: &str) -> String {
 pub fn delete_mode_for(item: &CleanupItem, requested: DeleteMode) -> DeleteMode {
     let own_files = matches!(
         item.module.as_str(),
-        "large_files" | "duplicates" | "disk_map"
+        "large_files" | "duplicates" | "disk_map" | chat_files::MODULE | uninstall::MODULE
     );
     if own_files || item.category == apps::CHAT_MEDIA {
         DeleteMode::TrashOnly

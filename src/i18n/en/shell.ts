@@ -4,6 +4,7 @@ export const shell = {
   'nav.scan': 'Scan',
   'nav.review': 'Review',
   'nav.large': 'Large files',
+  'nav.apps': 'Apps',
   'nav.history': 'History',
   'nav.settings': 'Settings',
   'nav.about': 'About',

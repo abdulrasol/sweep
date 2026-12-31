@@ -66,4 +66,6 @@ export const modules: Record<string, string> = {
   'module.large_files.title': 'الملفات الكبيرة',
   'module.duplicates.title': 'الملفات المكررة',
   'module.disk_map.title': 'خريطة القرص',
+  'module.chat_files.title': 'ملفات المحادثات',
+  'module.uninstall.title': 'تطبيقات أُزيلت',
 };

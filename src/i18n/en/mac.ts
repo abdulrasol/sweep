@@ -31,6 +31,7 @@ export const mac = {
   'menu.scan': 'Scan',
   'menu.review': 'Review',
   'menu.large': 'Large Files',
+  'menu.apps': 'Apps',
   'menu.map': 'Disk Map',
   'menu.history': 'History',
   'menu.toggle-theme': 'Switch Light or Dark',

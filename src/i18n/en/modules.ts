@@ -66,4 +66,6 @@ export const modules = {
   'module.large_files.title': 'Large files',
   'module.duplicates.title': 'Duplicate files',
   'module.disk_map.title': 'Disk map',
+  'module.chat_files.title': 'Chat files',
+  'module.uninstall.title': 'Uninstalled apps',
 } as const;

@@ -3244,6 +3244,7 @@ dependencies = [
  "dirs 5.0.1",
  "git2",
  "glob",
+ "plist",
  "rayon",
  "serde",
  "serde_json",

@@ -66,6 +66,8 @@ const TITLES = new Map(
 TITLES.set('large_files', 'Large files');
 TITLES.set('duplicates', 'Duplicate files');
 TITLES.set('disk_map', 'Disk map');
+TITLES.set('chat_files', 'Chat files');
+TITLES.set('uninstall', 'Uninstalled apps');
 
 /** Card title for a module id, or the id itself when it is unknown. */
 export function moduleTitle(id: string): string {

@@ -3,6 +3,7 @@ export const shell: Record<string, string> = {
   'nav.scan': 'فحص',
   'nav.review': 'مراجعة',
   'nav.large': 'الملفات الكبيرة',
+  'nav.apps': 'التطبيقات',
   'nav.history': 'السجل',
   'nav.settings': 'الإعدادات',
   'nav.about': 'حول',
