@@ -7,7 +7,7 @@
 - Source code: https://github.com/abdulrasol/sweep
 - Issues: https://github.com/abdulrasol/sweep/issues
 - Author: Abdulrasool Al-Hilo (Subul Technology, info@subultech.top)
-- Current version: 0.2.0
+- Current version: 0.3.0
 - Latest release as JSON: https://sweep.subultech.top/api/latest (fields: version, tag, published_at, notes, release_url, downloads.macos.url; add ?current=X.Y.Z to get update_available)
 - Platforms: macOS (stable). Windows and Linux are not published yet; they can be built from source.
 
@@ -22,6 +22,13 @@
 1. Scan: the user picks a projects folder. Sweep detects projects by their marker files (package.json, Cargo.toml, pubspec.yaml, build.gradle, composer.json, pyproject.toml, *.csproj, CMakeLists.txt, Gemfile, *.uproject, Unity ProjectSettings) and also checks global caches in the home folder. Sizes count only the space actually freed (hardlinks and APFS clones are not double-counted).
 2. Review: results are grouped by tool and labelled Safe, Review or Danger, with a note on what happens after removal.
 3. Clean: items go to the Trash (default) or are deleted permanently. Items over 5 GB and items cleaned by a tool's own command are removed directly. Where a tool has an official cleanup command, Sweep runs it instead of deleting files: xcrun simctl, brew cleanup, docker prune, go clean, pnpm store prune, npm cache clean, dart pub cache clean, conda clean, rustup toolchain uninstall, ollama rm.
+
+## Also in the app
+
+- Large files and duplicates: finds big forgotten files and exact copies. They only go to the Trash, and at least one copy always stays.
+- Disk map: shows what takes the space inside any folder.
+- History: how much space was freed. It saves sizes and tool names, never file paths.
+- Languages: English and Arabic (right to left).
 
 ## Safety levels
 
@@ -39,7 +46,7 @@
 - Cleaning is blocked while the related app runs (Xcode, Simulator, Android Studio, Unity, Unreal, cargo, etc.).
 - Nothing is cleaned automatically; every removal needs user confirmation.
 - Docker volumes and AI tool settings, logins, skills and MCP configs are never touched.
-- No telemetry: scan results never leave the Mac. Sweep contacts GitHub only to check for updates.
+- No telemetry: scan results never leave the Mac. Sweep only asks sweep.subultech.top whether a new version is out, which can be turned off in Settings.
 
 ## Install
 
@@ -205,6 +212,14 @@ cargo tauri build
 - Discord, Spotify caches (`~/Library/…/discord/Cache`): Safe
 - Telegram media (`Telegram media folders`): Review
 - Vagrant boxes (`~/.vagrant.d/boxes`): Danger
+
+## Coming in the next version (in the source code, not in the 0.3.0 download)
+
+- New Mac interface with filters in Review, a bubble disk map, Mac menus, and a menu bar panel that never removes anything itself.
+- Browser caches (Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi, Opera). Passwords, bookmarks, cookies and history are never touched.
+- iPhone, iPad and Apple TV firmware files, and caches of App Store apps.
+- Build output of Swift, Maven, sbt, Terraform, Elixir, Zig, Haskell, Godot, Nuxt, SvelteKit and Angular.
+- Caches of sccache, ccache, Helm, kubectl, minikube, Kotlin/Native, Coursier, Expo, Prisma, pyenv and NuGet.
 
 ## Credits
 

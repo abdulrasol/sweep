@@ -314,6 +314,26 @@ img { display: block; }
   .guards li, .guards li:nth-child(2n) { padding: 20px 0; border-left: 0; }
 }
 
+.also-title { font-size: 1.5rem; margin: 64px 0 20px; }
+.also-note { margin-top: 20px; color: var(--muted); }
+
+/* Next version */
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 32px; align-items: start; }
+.shot { margin: 0; }
+.shot-wide { grid-column: span 2; }
+.shot img { display: block; width: 100%; height: auto; border-radius: var(--radius-lg); border: 1px solid var(--line); }
+.shot figcaption { margin-top: 14px; color: var(--muted); font-size: 0.97rem; }
+.shot figcaption strong { color: var(--text); }
+.shot-list h3 { font-size: 1.5rem; margin-bottom: 14px; }
+.shot-list ul { margin: 0; padding: 0; list-style: none; }
+.shot-list li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.97rem; }
+.shot-list b { color: var(--text); }
+@media (max-width: 800px) {
+  .shots { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .shot-wide { grid-column: auto; }
+  .shot:not(.shot-wide) img { max-width: 320px; margin: 0 auto; }
+}
+
 /* Install */
 .install-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 56px; align-items: start; }
 .install-steps { list-style: none; counter-reset: s; margin: 32px 0 0; padding: 0; }
