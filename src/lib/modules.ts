@@ -71,3 +71,8 @@ TITLES.set('disk_map', 'Disk map');
 export function moduleTitle(id: string): string {
   return TITLES.get(id) ?? id;
 }
+
+const DEFS = new Map([...PROJECT_MODULES, ...GLOBAL_MODULES].map(m => [m.id, m]));
+
+/** Icon and brand color for a module id; undefined for results without a Scan card. */
+export const moduleDef = (id: string): ModuleDef | undefined => DEFS.get(id);

@@ -1,13 +1,8 @@
 export const shell = {
   // Sidebar
-  'nav.tagline': 'Reclaim your storage',
   'nav.main': 'Main',
   'nav.scan': 'Scan',
-  'nav.scanHint': 'Pick a folder and tools',
   'nav.review': 'Review',
-  'nav.reviewHint': 'Choose what to remove',
-  'nav.cleanup': 'Clean',
-  'nav.cleanupHint': 'Remove and free space',
   'nav.large': 'Large files',
   'nav.history': 'History',
   'nav.settings': 'Settings',
@@ -21,21 +16,10 @@ export const shell = {
   'nav.memory': 'Memory {value}',
 
   // Header
-  'header.noFolder': 'No folder chosen',
-  'header.hiddenTitle': 'Manage hidden paths in Settings',
-  'header.hidden': '{n} hidden',
-  'header.accent': 'Accent color',
-  'header.useLight': 'Use light appearance',
-  'header.useDark': 'Use dark appearance',
-  'header.light': 'Light appearance',
-  'header.dark': 'Dark appearance',
   'header.updateAvailable': 'Sweep {version} is available',
   'header.updateTo': 'Update to {version}',
 
   // App: empty cleanup state
-  'app.nothingCleaning': 'Nothing is being cleaned',
-  'app.nothingCleaningHint': 'Scan your projects, pick what to remove in Review, and the cleanup runs here.',
-  'app.goToReview': 'Go to Review',
 
   // Scan view
   'scan.reviewBadge': 'Review',
@@ -45,8 +29,6 @@ export const shell = {
   'scan.fdaBody': 'Without Full Disk Access, macOS hides folders like iPhone backups, the Trash and Safari data, so they may be missing from the results. Allow Sweep in Privacy and Security, then quit and reopen Sweep.',
   'scan.openPrivacy': 'Open Privacy Settings',
   'scan.checkAgain': 'Check again',
-  'scan.title': 'Choose what to scan',
-  'scan.intro': 'Sweep looks for build output inside your projects folder and for caches left by the tools you turn on. Nothing is removed until you review it.',
   'scan.projectsFolder': 'Projects folder',
   'scan.choose': 'Choose…',
   'scan.pickError': 'Could not open the folder picker: {error}',
@@ -54,7 +36,6 @@ export const shell = {
   'scan.inProjectsHint': 'Build folders found under the projects folder. Folders with files tracked by git are never removed.',
   'scan.onThisMac': 'On this Mac',
   'scan.onThisMacHint': 'Caches outside your projects, in your home folder and ~/Library.',
-  'scan.countOn': '{on} of {total} on',
   'scan.allOff': 'Turn all off',
   'scan.allOn': 'Turn all on',
   'scan.scan': 'Scan',

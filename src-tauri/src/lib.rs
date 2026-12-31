@@ -2,8 +2,9 @@ mod access;
 mod cleanup_engine;
 mod disk_map;
 mod history;
+mod shell;
 
-use cleanup_engine::{CleanupItem, DeleteMode, Env, Removed, ScannedItem};
+use cleanup_engine::{CleanupItem, DeleteMode, Env, Removed, Safety, ScannedItem};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +19,8 @@ use tauri_plugin_dialog::DialogExt;
 struct ScanStore {
     items: HashMap<String, ScannedItem>,
     allowed_roots: Vec<PathBuf>,
+    /// Unix seconds when the last full scan finished.
+    scanned_at: Option<i64>,
     /// Bumped on every scan, so a failed cleanup never puts an item back into a newer scan.
     generation: u64,
     /// For each duplicate-file item, the paths of the other copies of that file. A copy is
@@ -97,6 +100,7 @@ async fn scan_environment(
         .map(|s| (s.item.id.clone(), s))
         .collect();
     guard.allowed_roots = result.allowed_roots;
+    guard.scanned_at = Some(history::now_secs());
     guard.generation += 1;
     Ok(items)
 }
@@ -356,10 +360,14 @@ impl From<&str> for RemovalFailure {
 #[tauri::command]
 async fn cleanup_item(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     store: State<'_, Mutex<ScanStore>>,
     id: String,
     mode: Option<String>,
 ) -> Result<Removed, RemovalFailure> {
+    if !shell::may_remove(window.label()) {
+        return Err("Items can only be removed from the main window.".into());
+    }
     let mode = match mode {
         None => DeleteMode::Permanent,
         Some(value) => DeleteMode::parse(&value).ok_or("Unknown delete mode.")?,
@@ -441,6 +449,61 @@ async fn cleanup_item(
             Err(err)
         }
     }
+}
+
+/// One tool in the menu bar panel, with the space its Safe items take.
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+struct SafeTool {
+    module: String,
+    bytes: u64,
+}
+
+/// What the last scan found safe to clean, for the menu bar panel (PLAN 4.19).
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+struct SafeSummary {
+    bytes: u64,
+    count: usize,
+    /// Largest first.
+    tools: Vec<SafeTool>,
+    /// Null when nothing has been scanned since Sweep opened.
+    scanned_at: Option<i64>,
+}
+
+/// Counts the items Review selects on its own: Safe, and not held open by a running app.
+fn safe_summary<'a>(
+    items: impl Iterator<Item = &'a CleanupItem>,
+    scanned_at: Option<i64>,
+) -> SafeSummary {
+    let mut by_tool: HashMap<&str, u64> = HashMap::new();
+    let (mut bytes, mut count) = (0, 0);
+    for item in items.filter(|i| i.status == Safety::Safe && i.blocked_by.is_none()) {
+        bytes += item.size_bytes;
+        count += 1;
+        *by_tool.entry(item.module.as_str()).or_default() += item.size_bytes;
+    }
+    let mut tools: Vec<SafeTool> = by_tool
+        .into_iter()
+        .map(|(module, bytes)| SafeTool {
+            module: module.to_string(),
+            bytes,
+        })
+        .collect();
+    tools.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.module.cmp(&b.module)));
+    SafeSummary {
+        bytes,
+        count,
+        tools,
+        scanned_at,
+    }
+}
+
+#[tauri::command]
+fn get_safe_summary(store: State<'_, Mutex<ScanStore>>) -> Result<SafeSummary, String> {
+    let guard = store.lock().map_err(lock_err)?;
+    Ok(safe_summary(
+        guard.items.values().map(|s| &s.item),
+        guard.scanned_at,
+    ))
 }
 
 /// Totals of everything Sweep has removed (PLAN 4.5).
@@ -637,6 +700,8 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_liquid_glass::init())
+        .manage(shell::ShellState::default())
         .manage(Mutex::new(ScanStore::default()))
         .manage(ScanControl::default())
         .manage(SysState {
@@ -659,19 +724,86 @@ pub fn run() {
             get_system_info,
             get_app_version,
             check_full_disk_access,
-            open_privacy_settings
+            open_privacy_settings,
+            get_safe_summary,
+            shell::set_app_menu,
+            shell::set_menu_bar_icon,
+            shell::set_window_theme,
+            shell::panel_action,
+            shell::resize_panel
         ])
+        .on_window_event(shell::on_window_event)
+        .setup(|app| {
+            shell::setup(app.handle());
+            Ok(())
+        })
         .build(tauri::generate_context!());
 
     match app {
-        Ok(app) => app.run(|_, _| {}),
+        Ok(app) => app.run(|_app, _event| {
+            // A click on the Dock icon brings back a window that was closed to the menu bar.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                shell::show_main(_app);
+            }
+        }),
         Err(e) => eprintln!("Sweep failed to start: {e}"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_external;
+    use super::{is_allowed_external, safe_summary, SafeTool};
+    use crate::cleanup_engine::{CleanupItem, Safety};
+
+    fn item(
+        module: &str,
+        size_bytes: u64,
+        status: Safety,
+        blocked_by: Option<&str>,
+    ) -> CleanupItem {
+        CleanupItem {
+            id: format!("{module}-{size_bytes}"),
+            path: format!("/tmp/{module}"),
+            file_type: module.to_string(),
+            category: "Cache".to_string(),
+            group: "Dev Tools".to_string(),
+            module: module.to_string(),
+            size_bytes,
+            status,
+            description: String::new(),
+            blocked_by: blocked_by.map(str::to_string),
+            last_active: None,
+        }
+    }
+
+    #[test]
+    fn panel_counts_only_safe_items_that_can_be_removed_now() {
+        let items = [
+            item("node", 10, Safety::Safe, None),
+            item("xcode", 40, Safety::Safe, None),
+            item("node", 5, Safety::Safe, None),
+            item("browsers", 100, Safety::Safe, Some("Google Chrome")),
+            item("ai", 200, Safety::Review, None),
+            item("system", 400, Safety::Danger, None),
+        ];
+        let summary = safe_summary(items.iter(), Some(7));
+        assert_eq!((summary.bytes, summary.count), (55, 3));
+        assert_eq!(summary.scanned_at, Some(7));
+        assert_eq!(
+            summary.tools,
+            vec![
+                SafeTool {
+                    module: "xcode".to_string(),
+                    bytes: 40
+                },
+                SafeTool {
+                    module: "node".to_string(),
+                    bytes: 15
+                },
+            ]
+        );
+    }
 
     #[test]
     fn external_links() {

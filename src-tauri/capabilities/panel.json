@@ -1,0 +1,10 @@
+{
+  "identifier": "panel-capability",
+  "description": "The menu bar panel. It reads totals and opens the main window; it cannot remove files.",
+  "windows": [
+    "panel"
+  ],
+  "permissions": [
+    "core:event:default"
+  ]
+}
