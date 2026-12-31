@@ -56,7 +56,7 @@ export const modules: Record<string, string> = {
   'module.os_system.title': 'ذاكرات التطبيقات',
   'module.os_system.desc': 'كل مجلد ذاكرة مؤقتة يزيد على 10 MB في ~/Library/Caches وفي تطبيقات App Store، يُعرض للمراجعة.',
   'module.system.title': 'النظام',
-  'module.system.desc': 'سجلات النظام ونسخ iPhone الاحتياطية وسلة المهملات والمثبّتات القديمة في Downloads. النسخ الاحتياطية تُوسَم «خطر». ملفات Downloads تكون دائمًا «راجع».',
+  'module.system.desc': 'سجلات النظام ونسخ iPhone الاحتياطية وملفات نظامه المنزّلة وسلة المهملات والمثبّتات القديمة في Downloads. النسخ الاحتياطية تُوسَم «خطر». ملفات Downloads تكون دائمًا «راجع».',
   'module.docker.title': 'Docker',
   'module.docker.desc': 'ذاكرة البناء والحاويات المتوقفة والصور غير المستخدمة عبر docker CLI. لا تُمَسّ الأقراص (volumes) أبدًا.',
   'module.large_files.title': 'الملفات الكبيرة',

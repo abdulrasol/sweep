@@ -56,7 +56,7 @@ export const modules = {
   'module.os_system.title': 'App caches',
   'module.os_system.desc': 'Each cache folder over 10 MB in ~/Library/Caches and in App Store apps, listed for review.',
   'module.system.title': 'System',
-  'module.system.desc': 'System logs, iPhone backups, the Trash and old installers in Downloads. Backups are marked Danger. Downloads files are always Review.',
+  'module.system.desc': 'System logs, iPhone backups and firmware files, the Trash and old installers in Downloads. Backups are marked Danger. Downloads files are always Review.',
   'module.docker.title': 'Docker',
   'module.docker.desc': 'Build cache, stopped containers and unused images through the docker CLI. Volumes are never touched.',
   'module.large_files.title': 'Large files',

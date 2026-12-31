@@ -1,4 +1,4 @@
-//! System logs, iPhone/iPad backups and the Trash (PLAN 2.15a).
+//! System logs, iPhone/iPad backups, the Trash (PLAN 2.15a) and device firmware (PLAN 2.22).
 //!
 //! Everything here works under the home folder only and never follows a symlink.
 //! Children of `~/Library/Logs` that another module already owns are skipped, so
@@ -23,6 +23,15 @@ const DOWNLOAD_EXTENSIONS: &[&str] = &["dmg", "pkg", "xip", "ipa", "apk", "zip"]
 /// A download is offered only once it has not changed for longer than this.
 const OLD_DOWNLOAD_AGE_SECS: u64 = 30 * 86_400;
 
+/// Where Finder (still under iTunes' name) and Apple Configurator keep firmware files.
+const FIRMWARE_DIRS: &[&str] = &[
+    "Library/iTunes/iPhone Software Updates",
+    "Library/iTunes/iPad Software Updates",
+    "Library/iTunes/iPod Software Updates",
+    "Library/iTunes/Apple TV Software Updates",
+    "Library/Group Containers/K36BKF7T3D.group.com.apple.configurator/Library/Caches/Firmware",
+];
+
 /// Direct children of `~/Library/Logs` covered by another module; skipped here.
 const LOGS_COVERED: &[&str] = &[
     "JetBrains",
@@ -41,6 +50,42 @@ pub(super) fn collect(env: &Env, enabled: &HashSet<&str>, out: &mut Vec<Candidat
     collect_backups(env, out);
     collect_trash(env, out);
     collect_downloads(env, out);
+    collect_firmware(env, out);
+}
+
+/// One item per `.ipsw` file, the firmware left behind after updating or restoring a
+/// device from this Mac. Other files in the same folders are never listed.
+fn collect_firmware(env: &Env, out: &mut Vec<Candidate>) {
+    for dir in FIRMWARE_DIRS {
+        let Ok(entries) = fs::read_dir(env.home.join(dir)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_ipsw = path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ipsw"));
+            let is_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
+            if !is_ipsw || !is_file {
+                continue;
+            }
+            out.push(Candidate {
+                path,
+                file_type: entry.file_name().to_string_lossy().into_owned(),
+                category: "Device Firmware".to_string(),
+                group: GROUP,
+                module: MODULE,
+                safety: Review,
+                description: "iPhone, iPad or Apple TV system software downloaded to update or restore a device. It is not a backup. It is downloaded again if you need it, as long as Apple still offers that version.".to_string(),
+                blocked_if_running: vec!["Apple Configurator", "Apple Configurator 2"],
+                project_root: None,
+                action: Action::DeletePath,
+                known_size: None,
+                min_bytes: 1,
+                catch_all: false,
+            });
+        }
+    }
 }
 
 /// One item per direct child of `~/Library/Logs`, plus the shared DiagnosticReports folder.
@@ -365,6 +410,24 @@ mod tests {
                 item.description
             );
             assert!(has_ymd(&item.description), "{}", item.description);
+        }
+    }
+
+    #[test]
+    fn firmware_lists_only_ipsw_files() {
+        let d = TempDir::new().unwrap();
+        for dir in FIRMWARE_DIRS {
+            write(&d.path().join(dir).join("iPhone_18.0_Restore.ipsw"));
+            // Negative: other files and folders next to the firmware.
+            write(&d.path().join(dir).join("notes.txt"));
+            write(&d.path().join(dir).join("folder.ipsw/inner"));
+        }
+        write(&d.path().join("Library/iTunes/iTunes Library.itl"));
+        let items = collect_from(d.path());
+        assert_eq!(items.len(), FIRMWARE_DIRS.len(), "{:?}", names(&items));
+        for item in &items {
+            assert!(item.path.ends_with("iPhone_18.0_Restore.ipsw"));
+            assert_eq!(item.safety, Review);
         }
     }
 

@@ -53,7 +53,7 @@ export const GLOBAL_MODULES: ModuleDef[] = [
   { id: 'work_apps', title: 'Work apps', icon: SiSlack, color: '#4A154B', description: 'Caches from Slack, Zoom, Teams, Notion, Postman and Figma. Your sign-ins and messages are never touched.' },
   { id: 'adobe', title: 'Adobe', icon: HardDrive, color: '#FF3D00', description: 'After Effects and Premiere media cache.', review: true },
   { id: 'os_system', title: 'App caches', icon: HardDrive, color: 'currentColor', description: 'Each cache folder over 10 MB in ~/Library/Caches and in App Store apps, listed for review.', review: true },
-  { id: 'system', title: 'System', icon: HardDrive, color: 'currentColor', description: 'System logs, iPhone backups, the Trash and old installers in Downloads. Backups are marked Danger. Downloads files are always Review.', review: true },
+  { id: 'system', title: 'System', icon: HardDrive, color: 'currentColor', description: 'System logs, iPhone backups and firmware files, the Trash and old installers in Downloads. Backups are marked Danger. Downloads files are always Review.', review: true },
   { id: 'docker', title: 'Docker', icon: SiDocker, color: '#2496ED', description: 'Build cache, stopped containers and unused images through the docker CLI. Volumes are never touched.', review: true },
 ];
 

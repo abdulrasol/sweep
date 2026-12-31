@@ -117,6 +117,7 @@ These rules live in the Rust engine, not just in the interface:
 |  | Simulator runtimes | `xcrun simctl runtime delete` | 🟡 Review |
 | **CocoaPods** | Download cache | `~/Library/Caches/CocoaPods` | 🟢 Safe |
 |  | Spec repos | `~/.cocoapods/repos` | 🟡 Review |
+| **Device firmware** | iPhone, iPad and Apple TV `.ipsw` files | `~/Library/iTunes/* Software Updates` | 🟡 Review |
 | **Device backups** | iPhone and iPad backups | `~/Library/Application Support/MobileSync/Backup` | 🔴 Danger |
 
 </details>
