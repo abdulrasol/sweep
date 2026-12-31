@@ -185,6 +185,7 @@ These rules live in the Rust engine, not just in the interface:
 |---|---|---|---|
 | **macOS** | Your app logs and crash reports | `~/Library/Logs` | 🟢 Safe |
 |  | App caches, one by one | `~/Library/Caches/*` | 🟡 Review |
+|  | App Store app caches, one by one | `~/Library/Containers/*/Data/Library/Caches/*` | 🟡 Review |
 |  | Trash | `~/.Trash` | 🟡 Review |
 |  | Old files in Downloads | `~/Downloads/*` | 🟡 Review |
 | **Browsers** | Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera caches | `~/Library/Caches/Google/Chrome …` | 🟢 Safe |

@@ -54,7 +54,7 @@ export const modules = {
   'module.adobe.title': 'Adobe',
   'module.adobe.desc': 'After Effects and Premiere media cache.',
   'module.os_system.title': 'App caches',
-  'module.os_system.desc': 'Each folder in ~/Library/Caches over 10 MB, listed for review.',
+  'module.os_system.desc': 'Each cache folder over 10 MB in ~/Library/Caches and in App Store apps, listed for review.',
   'module.system.title': 'System',
   'module.system.desc': 'System logs, iPhone backups, the Trash and old installers in Downloads. Backups are marked Danger. Downloads files are always Review.',
   'module.docker.title': 'Docker',

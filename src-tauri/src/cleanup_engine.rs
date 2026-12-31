@@ -27,6 +27,7 @@ mod android;
 mod brew;
 mod browsers;
 mod conda;
+mod containers;
 mod dart;
 mod docker;
 mod duplicates;
@@ -1804,6 +1805,10 @@ pub fn scan_directory_with_options(
         return None;
     }
     system::collect(env, &enabled, &mut candidates);
+    if (hooks.cancelled)() {
+        return None;
+    }
+    containers::collect(env, &enabled, &mut candidates);
     if (hooks.cancelled)() {
         return None;
     }

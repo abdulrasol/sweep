@@ -54,7 +54,7 @@ export const modules: Record<string, string> = {
   'module.adobe.title': 'Adobe',
   'module.adobe.desc': 'ذاكرة وسائط After Effects و Premiere.',
   'module.os_system.title': 'ذاكرات التطبيقات',
-  'module.os_system.desc': 'كل مجلد في ~/Library/Caches يزيد على 10 MB، يُعرض للمراجعة.',
+  'module.os_system.desc': 'كل مجلد ذاكرة مؤقتة يزيد على 10 MB في ~/Library/Caches وفي تطبيقات App Store، يُعرض للمراجعة.',
   'module.system.title': 'النظام',
   'module.system.desc': 'سجلات النظام ونسخ iPhone الاحتياطية وسلة المهملات والمثبّتات القديمة في Downloads. النسخ الاحتياطية تُوسَم «خطر». ملفات Downloads تكون دائمًا «راجع».',
   'module.docker.title': 'Docker',

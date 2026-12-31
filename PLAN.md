@@ -69,6 +69,7 @@
 - [x] 2.18 كاشات تطبيقات العمل: Slack و Zoom و Teams و Notion و Postman و Figma (سهل) (أُنجزت 2026-10-20، بالاختبارات فقط)
 - [x] 2.19 Trae و Jan و Unsloth (سهل) (أُنجزت 2026-10-20، Trae متحقق على الجهاز، Jan بالاختبارات)
 - [x] 2.20 المتصفحات ونموذج Chrome المحلي (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.21 كاشات تطبيقات App Store (الحاويات) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
 
 **المرحلة 3: معمارية المحرك**
 
@@ -757,6 +758,11 @@ for e in WalkDir::new(p).follow_links(false) {
 **الحل (منفّذ):** وحدة `browsers` بملف `browsers.rs`: Chrome (مع Beta و Canary) و Chromium و Brave و Edge و Arc و Vivaldi و Opera و Firefox و Safari، كلها Safe وتنقفل لو المتصفح شغّال. النموذج `OptGuideOnDeviceModel` بدرجة Review. مجلدات الـ profiles (كلمات السر والإشارات والكوكيز) محمية.
 **متى نعتبرها خلصت:** الاختبارات تطلّع الكاش Safe، وما يطلع أي ملف من الـ profile.
 **المصادر:** [Chromium user data dir](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md) · [Firefox cache2](https://support.mozilla.org/en-US/questions/1126189) · [نموذج Chrome](https://www.macrumors.com/how-to/stop-chrome-downloading-hidden-4gb-file/)
+
+### 2.21 كاشات تطبيقات App Store (الحاويات)
+**المشكلة:** التطبيقات المعزولة (sandboxed) تخزّن كاشها بـ `~/Library/Containers/<app>/Data/Library/Caches` مو بـ `~/Library/Caches`، فما كان يطلع أبداً.
+**الحل (منفّذ):** ملف `containers.rs` ضمن وحدة `os_system`: كل مجلد فوق 10 MB سطر Review باسم التطبيق. بقية الحاوية (المستندات والإعدادات) ما تنعرض، وحاويات `com.apple.*` متروكة، والروابط ما تنتبع.
+**متى نعتبرها خلصت:** الاختبارات تطلّع الكاش بس، وما يطلع مستند أو رابط لبرا الحاوية.
 
 ## المرحلة 3: معمارية المحرك
 
