@@ -90,5 +90,5 @@ declare global {
     by_day: HistoryDay[];
   }
 
-  type View = 'scan' | 'review' | 'cleanup' | 'large' | 'map' | 'history' | 'settings' | 'about';
+  type View = 'scan' | 'review' | 'cleanup' | 'large' | 'map' | 'history';
 }

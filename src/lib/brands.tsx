@@ -177,21 +177,23 @@ export function brandFor(item: Pick<CleanupItem, 'file_type' | 'type' | 'group'>
   };
 }
 
+/** Brand colors are made for white pages; a little darker, a white mark stays readable on them. */
+export const tileColor = (color: string) =>
+  color === 'currentColor' ? '#5b5f66' : `color-mix(in srgb, ${color} 84%, #000)`;
+
 export function BrandTile({ item }: { item: Pick<CleanupItem, 'file_type' | 'type' | 'group'> }) {
   const brand = brandFor(item);
   const Icon = brand.Icon;
-  const isCurrent = brand.color === 'currentColor';
+  const color = tileColor(brand.color);
 
   return (
-    <div
+    <span
       aria-hidden
       title={brand.name}
-      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-        isCurrent ? 'bg-surface-bright text-on-surface/70' : ''
-      }`}
-      style={isCurrent ? undefined : { backgroundColor: `${brand.color}1f`, color: brand.color }}
+      className="w-[38px] h-[38px] rounded-xl grid place-items-center shrink-0 text-white"
+      style={{ background: color, boxShadow: `inset 0 1px 1px rgba(255,255,255,.5), 0 3px 8px -2px ${color}` }}
     >
-      <Icon className="w-[18px] h-[18px]" />
-    </div>
+      <Icon className="w-[21px] h-[21px]" />
+    </span>
   );
 }

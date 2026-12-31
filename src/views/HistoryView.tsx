@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { invoke, formatBytes } from '../lib/tauri';
+import { invoke, formatBytes, splitBytes } from '../lib/tauri';
 import { moduleTitle } from '../lib/modules';
 import { useI18n } from '../i18n';
+import { PageHeader } from '../components/ui';
 
 const DAY_MS = 86_400_000;
 const RECENT_DAYS = 30;
@@ -52,57 +53,57 @@ export default function HistoryView() {
 
   if (error && !summary) {
     return (
-      <div className="max-w-3xl mx-auto px-6 py-8">
-        <p className="text-sm text-error">{t('history.readError', { error })}</p>
-      </div>
+      <>
+        <PageHeader title={t('history.title')} />
+        <p className="px-5 text-sm text-error">{t('history.readError', { error })}</p>
+      </>
     );
   }
   if (!summary) {
     return (
-      <div className="max-w-3xl mx-auto px-6 py-8">
-        <p className="text-sm text-on-surface/60">{t('history.loading')}</p>
-      </div>
+      <>
+        <PageHeader title={t('history.title')} />
+        <p className="px-5 text-sm text-muted">{t('history.loading')}</p>
+      </>
     );
   }
 
-  const [freedValue, freedUnit] = formatBytes(summary.total_freed).split(' ');
+  const [freedValue, freedUnit] = splitBytes(summary.total_freed);
   const since = summary.first_ts !== null
     ? new Date(summary.first_ts * 1000).toLocaleDateString(lang === 'ar' ? 'ar-u-nu-latn' : undefined, { year: 'numeric', month: 'short', day: 'numeric' })
     : null;
 
   return (
-    <div className="max-w-3xl mx-auto px-6 py-8 space-y-6">
-      <header className="space-y-1">
-        <h2 className="text-2xl font-semibold tracking-tight">{t('history.title')}</h2>
-        <p className="text-sm text-on-surface/60">{t('history.intro')}</p>
-      </header>
+    <>
+    <PageHeader title={t('history.title')} subtitle={t('history.intro')} />
+    <div className="flex-1 overflow-y-auto px-5 pb-6 space-y-4">
 
       {summary.items_removed === 0 ? (
-        <section className="bg-surface-container border border-outline rounded-2xl p-6">
-          <p className="text-sm text-on-surface/60">{t('history.empty')}</p>
+        <section className="card p-6">
+          <p className="text-sm text-muted">{t('history.empty')}</p>
         </section>
       ) : (
         <>
-          <section className="bg-surface-container border border-outline rounded-2xl p-6 space-y-1">
-            <p className="text-xs uppercase tracking-wide text-on-surface/50">{t('history.freedSoFar')}</p>
+          <section className="space-y-1">
+            <p className="text-xs font-semibold text-muted">{t('history.freedSoFar')}</p>
             <div className="flex items-baseline gap-1">
-              <span className="text-5xl font-light tracking-tight tabular-nums text-primary">{freedValue}</span>
-              <span className="text-base text-on-surface/60">{freedUnit}</span>
+              <span className="text-[44px] leading-tight font-semibold tracking-tight text-accent">{freedValue}</span>
+              <span className="text-base text-muted">{freedUnit}</span>
             </div>
-            <p className="text-sm text-on-surface/60 tabular-nums">
+            <p className="text-sm text-muted tabular-nums">
               {tn('history.removed', summary.items_removed)}{since ? t('history.since', { date: since }) : ''}
             </p>
-            <p className="text-sm text-on-surface/60 tabular-nums">{t('history.last30', { size: formatBytes(summary.last_30_days_freed) })}</p>
+            <p className="text-sm text-muted tabular-nums">{t('history.last30', { size: formatBytes(summary.last_30_days_freed) })}</p>
             {summary.total_trashed > 0 && (
-              <p className="text-xs text-on-surface/50 tabular-nums">
+              <p className="text-xs text-muted tabular-nums">
                 {t('history.inTrash', { size: formatBytes(summary.total_trashed) })}
               </p>
             )}
           </section>
 
-          <section className="bg-surface-container border border-outline rounded-2xl p-6 space-y-3">
+          <section className="card p-4 space-y-3">
             <h3 className="text-sm font-semibold">{t('history.last30Title')}</h3>
-            <div className="flex items-end gap-px h-24" dir="ltr" role="img" aria-label={t('history.chartLabel')}>
+            <div className="flex items-end gap-px h-32" dir="ltr" role="img" aria-label={t('history.chartLabel')}>
               {days.map(d => {
                 const total = d.freed + d.trashed;
                 const label = `${d.day}: ${total > 0 ? formatBytes(total) : t('history.nothingRemoved')}`;
@@ -118,13 +119,13 @@ export default function HistoryView() {
                 );
               })}
             </div>
-            <div className="flex justify-between text-[11px] text-on-surface/45 tabular-nums">
+            <div className="flex justify-between text-[11px] text-muted tabular-nums">
               <span>{days[0].day}</span>
               <span>{days[days.length - 1].day}</span>
             </div>
           </section>
 
-          <section className="bg-surface-container border border-outline rounded-2xl p-6 space-y-3">
+          <section className="card p-4 space-y-3">
             <h3 className="text-sm font-semibold">{t('history.byTool')}</h3>
             <ul className="space-y-2.5">
               {summary.by_module.map(m => {
@@ -133,11 +134,11 @@ export default function HistoryView() {
                   <li key={m.module} className="space-y-1">
                     <div className="flex items-baseline justify-between gap-4 text-sm">
                       <span className="font-medium truncate">{td(`module.${m.module}.title`, moduleTitle(m.module))}</span>
-                      <span className="text-on-surface/60 tabular-nums shrink-0">
+                      <span className="text-muted tabular-nums shrink-0">
                         {formatBytes(total)} · {tn('review.items', m.count)}
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-surface-bright overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-fill overflow-hidden">
                       <div className="h-full rounded-full bg-primary" style={{ width: `${(total / maxModule) * 100}%` }} />
                     </div>
                   </li>
@@ -149,12 +150,12 @@ export default function HistoryView() {
           <div className="flex items-center gap-3">
             <button
               onClick={clear}
-              className={`px-3 py-1.5 rounded-lg border text-sm transition-colors ${confirming ? 'border-error text-error' : 'border-outline text-on-surface/70 hover:text-on-surface'}`}
+              className={`btn ${confirming ? 'text-error' : ''}`}
             >
               {confirming ? t('history.clearConfirm') : t('history.clear')}
             </button>
             {confirming && (
-              <button onClick={() => setConfirming(false)} className="text-sm text-on-surface/60 hover:text-on-surface">
+              <button onClick={() => setConfirming(false)} className="text-sm text-muted hover:text-on-surface">
                 {t('history.cancel')}
               </button>
             )}
@@ -163,5 +164,6 @@ export default function HistoryView() {
         </>
       )}
     </div>
+    </>
   );
 }

@@ -62,7 +62,7 @@ These rules live in the Rust engine, not just in the interface:
 - ⏸️ **Waits for running apps.** Xcode caches aren’t touched while Xcode is open, Gradle caches while Android Studio runs, and so on.
 - 🗑️ **Trash by default.** Items over 5 GB, and items cleaned by their own tool, are removed directly.
 - 📏 **Honest sizes.** Hardlinks and APFS clones are counted once.
-- ✋ **Nothing automatic.** Every removal starts with your confirmation.
+- ✋ **Nothing automatic.** Every removal starts with your confirmation. The menu bar icon and the app menus only open screens; they never remove anything.
 
 ## What it cleans
 

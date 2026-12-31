@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, X, Loader2, Square, RefreshCw, FolderCog } from 'lucide-react';
-import { invoke, formatBytes } from '../lib/tauri';
+import { Check, X, Loader2, Square, RefreshCw } from 'lucide-react';
+import { invoke, formatBytes, splitBytes } from '../lib/tauri';
 import { useI18n } from '../i18n';
 import { clearDiskMapCache } from '../lib/diskMapCache';
+import { parentPath, tildePath, baseName as name } from '../lib/paths';
+import { Orb, PageHeader } from '../components/ui';
 
 interface ExecutionViewProps {
   items: CleanupItem[];
   deleteMode: 'trash' | 'permanent';
   onRunningChange: (running: boolean) => void;
+  /** Called with the id of each item as soon as it is gone. */
+  onRemoved: (id: string) => void;
+  onBack: () => void;
   onScanAgain: () => void;
-  onChangeScope: () => void;
 }
 
 type ItemState =
@@ -21,11 +25,8 @@ type ItemState =
 
 type Phase = 'running' | 'stopping' | 'stopped' | 'done';
 
-const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
-const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
-const parent = (path: string) => tildePath(path.split('/').slice(0, -1).join('/') || '/');
 
-export default function ExecutionView({ items, deleteMode, onRunningChange, onScanAgain, onChangeScope }: ExecutionViewProps) {
+export default function ExecutionView({ items, deleteMode, onRunningChange, onRemoved, onBack, onScanAgain }: ExecutionViewProps) {
   const { t, tn } = useI18n();
   const [states, setStates] = useState<ItemState[]>(() => items.map(() => ({ kind: 'pending' })));
   const [phase, setPhase] = useState<Phase>('running');
@@ -59,6 +60,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
             mode: deleteMode,
           });
           set(i, { kind: 'done', freed: result.bytes, trashed: result.trashed });
+          onRemoved(items[i].id);
         } catch (err) {
           const failure = err as { message?: unknown; freed?: unknown } | null;
           if (
@@ -120,26 +122,25 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
     ? t('exec.removing', { path: tildePath(items[current]?.path ?? '') })
     : tn('exec.removed', total, { done: doneCount }) + (failed ? t('exec.failedNote') : '');
 
-  const [freedValue, freedUnit] = formatBytes(freed).split(' ');
+  const [freedValue, freedUnit] = splitBytes(freed);
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-6 flex flex-col gap-4 h-full">
-      <section className="bg-surface-container border border-outline rounded-2xl p-6 space-y-5 shrink-0">
-        <div className="flex items-start justify-between gap-6">
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-            <p className="text-sm text-on-surface/60 truncate" title={subtitle}>{subtitle}</p>
-          </div>
-          <div className="text-end shrink-0" aria-live="polite">
-            <div className="flex items-baseline justify-end gap-1">
-              <span className="text-5xl font-light tracking-tight tabular-nums text-primary">{freedValue}</span>
-              <span className="text-base text-on-surface/60">{freedUnit}</span>
+    <>
+    <PageHeader title={title} subtitle={subtitle} />
+    <div className="flex-1 min-h-0 px-5 pb-5 flex flex-col gap-3">
+      <section className="card p-5 space-y-4 shrink-0">
+        <div className="flex items-center gap-4">
+          <Orb level={progress} color="#10b981" />
+          <div className="flex-1 min-w-0" aria-live="polite">
+            <div className="flex items-baseline gap-1">
+              <span className="text-[40px] leading-none font-semibold tracking-tight text-accent">{freedValue}</span>
+              <span className="text-base text-muted">{freedUnit}</span>
             </div>
-            <div className="text-xs text-on-surface/50 tabular-nums">
+            <div className="text-xs text-muted tabular-nums">
               {t('exec.freedOf', { size: formatBytes(selectedBytes) })}
             </div>
             {trashedBytes > 0 && (
-              <div className="text-xs text-on-surface/50">
+              <div className="text-xs text-muted">
                 {t('exec.trashed', { size: formatBytes(trashedBytes) })}
               </div>
             )}
@@ -148,7 +149,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
 
         <div className="space-y-2">
           <div
-            className="h-2 rounded-full bg-surface-bright overflow-hidden"
+            className="h-2 rounded-full bg-fill overflow-hidden"
             role="progressbar"
             aria-valuemin={0}
             aria-valuemax={total}
@@ -159,7 +160,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
               style={{ width: `${Math.max(progress * 100, running ? 1.5 : 0)}%` }}
             />
           </div>
-          <div className="flex justify-between text-xs text-on-surface/55 tabular-nums">
+          <div className="flex justify-between text-xs text-muted tabular-nums">
             <span>{failed ? t('exec.progressFailed', { done: finished, total, failed }) : t('exec.progress', { done: finished, total })}</span>
             <span>{Math.round(progress * 100)}%</span>
           </div>
@@ -170,7 +171,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
             <button
               onClick={stop}
               disabled={phase === 'stopping'}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg border border-outline text-sm font-medium hover:bg-surface-bright transition-colors disabled:opacity-50"
+              className="btn"
             >
               <Square className="w-3.5 h-3.5" />
               {t('exec.stopAfter')}
@@ -178,15 +179,14 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
           ) : (
             <>
               <button
-                onClick={onChangeScope}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-outline text-sm font-medium hover:bg-surface-bright transition-colors"
+                onClick={onBack}
+                className="btn"
               >
-                <FolderCog className="w-4 h-4" />
-                {t('exec.changeScope')}
+                {t('exec.back')}
               </button>
               <button
                 onClick={onScanAgain}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-on-surface text-surface text-sm font-medium hover:opacity-90 transition-opacity"
+                className="btn btn-primary"
               >
                 <RefreshCw className="w-4 h-4" />
                 {t('exec.scanAgain')}
@@ -196,8 +196,8 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
         </div>
       </section>
 
-      <section className="flex-1 min-h-[240px] bg-surface-container border border-outline rounded-2xl overflow-hidden flex flex-col">
-        <div className="px-4 py-2.5 border-b border-outline text-xs text-on-surface/60 flex justify-between">
+      <section className="flex-1 min-h-[240px] card overflow-hidden flex flex-col">
+        <div className="px-4 py-2.5 border-b border-outline text-xs text-muted flex justify-between">
           <span>{t('exec.listTitle')}</span>
           <span className="tabular-nums">{total}</span>
         </div>
@@ -212,19 +212,19 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
                   ${s.kind === 'working' ? 'bg-primary/[0.06]' : ''}`}
               >
                 <span className="pt-0.5" aria-hidden>
-                  {s.kind === 'done' && <Check className="w-4 h-4 text-primary" strokeWidth={2.5} />}
+                  {s.kind === 'done' && <Check className="w-4 h-4 text-accent" strokeWidth={2.5} />}
                   {s.kind === 'failed' && <X className="w-4 h-4 text-error" strokeWidth={2.5} />}
-                  {s.kind === 'working' && <Loader2 className="w-4 h-4 text-primary animate-spin" />}
+                  {s.kind === 'working' && <Loader2 className="w-4 h-4 text-accent animate-spin" />}
                   {(s.kind === 'pending' || s.kind === 'skipped') && (
                     <span className="block w-1.5 h-1.5 m-[5px] rounded-full bg-on-surface/25" />
                   )}
                 </span>
                 <div className="min-w-0">
-                  <div className={`text-sm truncate ${s.kind === 'pending' || s.kind === 'skipped' ? 'text-on-surface/55' : 'font-medium'}`}>
+                  <div className={`text-sm truncate ${s.kind === 'pending' || s.kind === 'skipped' ? 'text-muted' : 'font-medium'}`}>
                     {name(item.path)}
-                    <span className="ms-2 text-xs font-normal text-on-surface/45">{item.file_type || item.type}</span>
+                    <span className="ms-2 text-xs font-normal text-muted">{item.file_type || item.type}</span>
                   </div>
-                  <div className="text-[11px] font-mono text-on-surface/45 truncate" title={item.path}>{parent(item.path)}</div>
+                  <div className="text-[11px] font-mono text-muted truncate rtl:text-end" dir="ltr" title={item.path}>{parentPath(item.path)}</div>
                   {s.kind === 'failed' && (
                     <p className="mt-1 text-xs text-error">
                       {s.freed > 0
@@ -233,7 +233,7 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
                     </p>
                   )}
                 </div>
-                <span className={`text-sm font-mono tabular-nums whitespace-nowrap ${s.kind === 'done' ? '' : 'text-on-surface/50'}`}>
+                <span className={`text-sm font-mono tabular-nums whitespace-nowrap ${s.kind === 'done' ? '' : 'text-muted'}`}>
                   {s.kind === 'skipped' ? t('exec.skipped')
                     : s.kind === 'failed' && s.freed > 0 ? formatBytes(s.freed)
                     : formatBytes(item.size_bytes)}
@@ -247,5 +247,6 @@ export default function ExecutionView({ items, deleteMode, onRunningChange, onSc
         </ol>
       </section>
     </div>
+    </>
   );
 }

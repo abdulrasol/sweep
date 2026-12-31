@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { FolderOpen, ScanSearch } from 'lucide-react';
 import { invoke } from '../lib/tauri';
 import { PROJECT_MODULES, GLOBAL_MODULES, type ModuleDef } from '../lib/modules';
+import { tileColor } from '../lib/brands';
 import { useI18n } from '../i18n';
+import { PageHeader, SwitchKnob } from '../components/ui';
 
 interface ScanViewProps {
   initialPath: string;
@@ -13,7 +15,7 @@ interface ScanViewProps {
 const ALL_MODULES = [...PROJECT_MODULES, ...GLOBAL_MODULES];
 const AVAILABLE_IDS = ALL_MODULES.filter(m => !m.soon).map(m => m.id);
 
-function ModuleCard({ mod, on, onToggle }: { mod: ModuleDef; on: boolean; onToggle: () => void }) {
+function ModuleRow({ mod, on, onToggle }: { mod: ModuleDef; on: boolean; onToggle: () => void }) {
   const { t, td } = useI18n();
   const Icon = mod.icon;
   return (
@@ -22,26 +24,27 @@ function ModuleCard({ mod, on, onToggle }: { mod: ModuleDef; on: boolean; onTogg
       aria-checked={on}
       disabled={mod.soon}
       onClick={onToggle}
-      className={`text-start flex gap-3 p-3.5 rounded-xl border transition-colors
-        ${mod.soon ? 'border-dashed border-outline opacity-60 cursor-not-allowed'
-          : on ? 'border-primary/50 bg-primary/[0.05]' : 'border-outline bg-surface-container hover:border-outline-variant'}`}
+      className="w-full text-start flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-card transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
     >
-      <span className={`mt-0.5 shrink-0 transition-opacity ${on || mod.soon ? '' : 'opacity-40'}`} style={{ color: mod.color }}>
-        <Icon className="w-5 h-5" />
+      <span
+        className={`w-8 h-8 rounded-[10px] grid place-items-center shrink-0 text-white transition-opacity ${on || mod.soon ? '' : 'opacity-45'}`}
+        style={{ background: tileColor(mod.color) }}
+      >
+        <Icon className="w-[18px] h-[18px]" />
       </span>
       <span className="flex-1 min-w-0">
         <span className="flex items-center gap-2">
-          <span className="text-sm font-medium truncate">{td(`module.${mod.id}.title`, mod.title)}</span>
+          <span className="text-[13px] font-semibold truncate">{td(`module.${mod.id}.title`, mod.title)}</span>
           {mod.review && !mod.soon && (
-            <span title={t('scan.reviewBadgeTitle')} className="text-[10px] px-1.5 py-px rounded border border-warning/40 text-warning">{t('scan.reviewBadge')}</span>
+            <span title={t('scan.reviewBadgeTitle')} className="text-[11px] font-semibold px-2 rounded-full bg-warning/15 text-warning">{t('scan.reviewBadge')}</span>
           )}
-          {mod.soon && <span className="text-[10px] px-1.5 py-px rounded bg-surface-bright text-on-surface/60">{t('scan.comingLater')}</span>}
+          {mod.soon && <span className="text-[11px] px-2 rounded-full bg-fill">{t('scan.comingLater')}</span>}
         </span>
-        <span className="block mt-0.5 text-xs text-on-surface/55 leading-snug">{td(`module.${mod.id}.desc`, mod.description)}</span>
+        <span className="block mt-0.5 text-xs text-muted leading-snug">{td(`module.${mod.id}.desc`, mod.description)}</span>
       </span>
       {!mod.soon && (
-        <span className={`mt-0.5 w-8 h-[18px] shrink-0 rounded-full p-0.5 transition-colors ${on ? 'bg-primary' : 'bg-outline-variant'}`} aria-hidden>
-          <span className={`block w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${on ? 'translate-x-3.5 rtl:-translate-x-3.5' : ''}`} />
+        <span className={`mt-1 w-[46px] h-[22px] shrink-0 rounded-full p-0.5 transition-colors ${on ? 'bg-primary' : 'bg-muted'}`} aria-hidden>
+          <SwitchKnob on={on} />
         </span>
       )}
     </button>
@@ -49,7 +52,7 @@ function ModuleCard({ mod, on, onToggle }: { mod: ModuleDef; on: boolean; onTogg
 }
 
 export default function ScanView({ initialPath, initialModules, onScan }: ScanViewProps) {
-  const { t } = useI18n();
+  const { t, tn } = useI18n();
   const [path, setPath] = useState(initialPath);
   const [enabled, setEnabled] = useState<Set<string>>(new Set(initialModules.filter(id => AVAILABLE_IDS.includes(id))));
   const [pickError, setPickError] = useState<string | null>(null);
@@ -96,55 +99,39 @@ export default function ScanView({ initialPath, initialModules, onScan }: ScanVi
   const canScan = enabled.size > 0 && path.trim() !== '';
 
   const section = (title: string, hint: string, list: ModuleDef[]) => (
-    <section className="space-y-3">
-      <div>
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <p className="text-xs text-on-surface/55">{hint}</p>
+    <section className="space-y-2">
+      <div className="px-1">
+        <h2 className="text-[13px] font-semibold">{title}</h2>
+        <p className="text-xs text-muted">{hint}</p>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-        {list.map(m => <ModuleCard key={m.id} mod={m} on={enabled.has(m.id)} onToggle={() => toggle(m.id)} />)}
+      <div className="card p-1.5 grid grid-cols-2 gap-x-1.5">
+        {list.map(m => <ModuleRow key={m.id} mod={m} on={enabled.has(m.id)} onToggle={() => toggle(m.id)} />)}
       </div>
     </section>
   );
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto px-6 py-6 space-y-8">
+    <>
+      <PageHeader title={t('scan.pageTitle')} subtitle={t('scan.pageHint')} />
+      <div className="flex-1 min-h-0 relative">
+        <div className="fade-list absolute inset-0 overflow-y-auto px-5 pt-1 pb-24 space-y-5">
           {fdaStatus === 'missing' && (
-            <section className="border border-warning/40 bg-warning/[0.06] rounded-2xl p-5 space-y-3">
+            <section className="card p-4 space-y-3" style={{ background: 'color-mix(in srgb, #f5a524 14%, transparent)' }}>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold">{t('scan.fdaTitle')}</h3>
-                <p className="text-xs text-on-surface/60 leading-relaxed">
-                  {t('scan.fdaBody')}
-                </p>
+                <h2 className="text-[13px] font-semibold">{t('scan.fdaTitle')}</h2>
+                <p className="text-xs leading-relaxed">{t('scan.fdaBody')}</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => { invoke('open_privacy_settings').catch(() => {}); }}
-                  className="px-3.5 py-2 rounded-lg border border-outline bg-surface-container text-sm font-medium hover:bg-surface-bright transition-colors"
-                >
-                  {t('scan.openPrivacy')}
-                </button>
-                <button
-                  onClick={checkAccess}
-                  className="px-3.5 py-2 rounded-lg border border-outline bg-surface-container text-sm font-medium hover:bg-surface-bright transition-colors"
-                >
-                  {t('scan.checkAgain')}
-                </button>
+                <button onClick={() => { invoke('open_privacy_settings').catch(() => {}); }} className="btn">{t('scan.openPrivacy')}</button>
+                <button onClick={checkAccess} className="btn">{t('scan.checkAgain')}</button>
               </div>
             </section>
           )}
-          <header className="space-y-1.5">
-            <h2 className="text-xl font-semibold tracking-tight">{t('scan.title')}</h2>
-            <p className="text-sm text-on-surface/60 max-w-2xl">
-              {t('scan.intro')}
-            </p>
-          </header>
 
-          <section className="space-y-2">
-            <label htmlFor="scan-path" className="text-sm font-semibold">{t('scan.projectsFolder')}</label>
-            <div className="flex gap-2">
+          <section className="card px-4 py-3 flex items-center gap-3">
+            <FolderOpen className="w-6 h-6 text-accent shrink-0" strokeWidth={1.6} />
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <label htmlFor="scan-path" className="block text-[13px] font-semibold">{t('scan.projectsFolder')}</label>
               <input
                 id="scan-path"
                 value={path}
@@ -152,45 +139,32 @@ export default function ScanView({ initialPath, initialModules, onScan }: ScanVi
                 placeholder="/Users/you/Projects"
                 spellCheck={false}
                 dir="ltr"
-                className="flex-1 min-w-0 bg-surface-container border border-outline rounded-lg px-3 py-2 font-mono text-xs outline-none focus:border-primary/60 placeholder:text-on-surface/30"
+                className="field w-full font-mono text-xs"
               />
-              <button
-                onClick={chooseFolder}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-lg border border-outline bg-surface-container text-sm font-medium hover:bg-surface-bright transition-colors"
-              >
-                <FolderOpen className="w-4 h-4" />
-                {t('scan.choose')}
-              </button>
+              {pickError && <p className="text-xs text-error">{t('scan.pickError', { error: pickError })}</p>}
             </div>
-            {pickError && <p className="text-xs text-error">{t('scan.pickError', { error: pickError })}</p>}
+            <button onClick={chooseFolder} className="btn self-end">{t('scan.choose')}</button>
           </section>
 
           {section(t('scan.inProjects'), t('scan.inProjectsHint'), PROJECT_MODULES)}
           {section(t('scan.onThisMac'), t('scan.onThisMacHint'), GLOBAL_MODULES)}
         </div>
-      </div>
 
-      <footer className="border-t border-outline bg-surface-container px-6 py-3.5 shrink-0">
-        <div className="max-w-5xl mx-auto flex items-center gap-4">
-          <span className="text-sm text-on-surface/60 tabular-nums">
-            {t('scan.countOn', { on: enabled.size, total: AVAILABLE_IDS.length })}
-          </span>
-          <button
-            onClick={() => setEnabled(allOn ? new Set() : new Set(AVAILABLE_IDS))}
-            className="text-sm text-primary hover:underline"
-          >
+        <footer className="glass absolute inset-x-3.5 bottom-3.5 rounded-[29px] ps-[22px] pe-2.5 py-2.5 flex items-center gap-4">
+          <span className="text-[13px] text-muted">{tn('scan.toolsOn', enabled.size)}</span>
+          <button onClick={() => setEnabled(allOn ? new Set() : new Set(AVAILABLE_IDS))} className="link">
             {allOn ? t('scan.allOff') : t('scan.allOn')}
           </button>
           <button
             onClick={() => onScan(path.trim(), Array.from(enabled))}
             disabled={!canScan}
-            className="ms-auto flex items-center gap-2 px-5 py-2 rounded-lg bg-on-surface text-surface text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
+            className="btn btn-primary h-[38px] px-6 ms-auto"
           >
             <ScanSearch className="w-4 h-4" />
             {t('scan.scan')}
           </button>
-        </div>
-      </footer>
-    </div>
+        </footer>
+      </div>
+    </>
   );
 }

@@ -4,8 +4,9 @@ import { shell } from './en/shell';
 import { misc } from './en/misc';
 import { files } from './en/files';
 import { diskMap } from './en/map';
+import { mac } from './en/mac';
 
 /** English is the source of truth: every key here must exist in ar.ts. */
-export const en = { ...review, ...modules, ...shell, ...misc, ...files, ...diskMap } as const;
+export const en = { ...review, ...modules, ...shell, ...misc, ...files, ...diskMap, ...mac } as const;
 
 export type MessageKey = keyof typeof en;

@@ -54,8 +54,7 @@ export const files = {
   'large.copies': '{n} identical copies · {each} each · {wasted} can be freed',
   'large.selected_one': '{n} selected',
   'large.selected_other': '{n} selected',
-  'large.selectedNote': ' · {size}. They move to the Trash; empty it to free the space.',
+  'large.selectedNote': '{size}. They move to the Trash; empty it to free the space.',
   'large.typeDelete': 'Type DELETE to confirm:',
-  'large.typeDeleteLabel': 'Type DELETE to confirm',
   'large.moveToTrash': 'Move to Trash',
 } as const;

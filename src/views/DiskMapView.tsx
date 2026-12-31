@@ -1,34 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Check, File as FileIcon, Folder, FolderOpen, Home, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { ArrowUp, Check, File as FileIcon, Folder, FolderOpen, Home, Loader2, Orbit, RefreshCw, Trash2 } from 'lucide-react';
 import { invoke, formatBytes } from '../lib/tauri';
-import { squarify, type Rect } from '../lib/treemap';
+import { layoutBubbles } from '../lib/bubbles';
 import { cacheMap, clearDiskMapCache, getCachedMap } from '../lib/diskMapCache';
+import { baseName, safeBytesIn, tildePath } from '../lib/paths';
 import { useI18n } from '../i18n';
+import { Checkbox, Liquid, PageHeader, Segmented } from '../components/ui';
+import TrashBar from '../components/TrashBar';
 
 interface DiskMapViewProps {
   /** The folder chosen on the Scan screen, offered as a shortcut. */
   scanPath: string;
+  /** Items of the last scan: the Safe ones fill the bubbles with green. */
+  found: CleanupItem[];
   onStartCleaning: (items: CleanupItem[]) => void;
+  onReview: () => void;
 }
 
-const MAP_HEIGHT = 440;
-/** Squares smaller than this show no text. */
-const MIN_LABEL_W = 78;
-const MIN_LABEL_H = 40;
+type Layout = 'bubbles' | 'list';
 
-const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
-const lastSegment = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+const HUES = ['#6d7cff', '#ff7aa8', '#2fa8ff', '#ffa83d', '#b06bff', '#ff7a5c'];
+/** The list shows every entry; more bubbles than this are too small to read. */
+const MAX_BUBBLES = 11;
+/** Entries below this share of the folder join the "smaller items" bubble. */
+const MIN_SHARE = 0.004;
+const OTHER = '__other__';
 
-interface Cell {
-  key: string;
-  entry: MapEntry | null;
-  label: string;
-  size: number;
-  rect: Rect;
-}
+interface Cell { key: string; entry: MapEntry | null; label: string; size: number }
 
-export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewProps) {
-  const { t, tn } = useI18n();
+export default function DiskMapView({ scanPath, found, onStartCleaning, onReview }: DiskMapViewProps) {
+  const { t, tn, num } = useI18n();
   const [map, setMap] = useState<DiskMap | null>(null);
   // Absolute paths from the starting folder down to the folder on screen.
   const [trail, setTrail] = useState<string[]>([]);
@@ -36,21 +37,25 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
   const [fromCache, setFromCache] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [prepareError, setPrepareError] = useState<string | null>(null);
-  const [width, setWidth] = useState(0);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [layout, setLayout] = useState<Layout>('bubbles');
+  /** The bubble described in the bottom bar. */
+  const [focused, setFocused] = useState<string | null>(null);
+  /** Paths picked for the Trash. */
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmText, setConfirmText] = useState('');
   const [preparing, setPreparing] = useState(false);
 
   const boxRef = useRef<HTMLDivElement | null>(null);
   // Only the newest request may update the screen.
   const requestId = useRef(0);
+  const measuring = useRef(false);
 
   const show = useCallback((result: DiskMap, nextTrail: string[], cached: boolean) => {
     setMap(result);
     setTrail(nextTrail);
     setFromCache(cached);
+    setFocused(result.entries[0]?.path ?? null);
     setSelected(new Set());
-    setConfirmText('');
   }, []);
 
   const load = useCallback(async (
@@ -59,6 +64,9 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
     force = false,
   ) => {
     const id = ++requestId.current;
+    // Stops a measurement still running for an earlier folder, but never a scan.
+    if (measuring.current) await invoke('cancel_scan').catch(() => {});
+    if (id !== requestId.current) return;
     const cached = force ? undefined : getCachedMap(path);
     if (cached) {
       setBusy(false);
@@ -66,11 +74,9 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
       show(cached, nextTrail(cached.path), true);
       return;
     }
-    // Stops a measurement that is still running for an earlier folder.
-    await invoke('cancel_scan').catch(() => {});
-    if (id !== requestId.current) return;
     setBusy(true);
     setError(null);
+    measuring.current = true;
     try {
       const result = await invoke<DiskMap>('get_disk_map', { path });
       if (id !== requestId.current) return;
@@ -81,7 +87,10 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
       const message = typeof err === 'string' ? err : String(err);
       if (message !== 'Search cancelled.') setError(message);
     } finally {
-      if (id === requestId.current) setBusy(false);
+      if (id === requestId.current) {
+        measuring.current = false;
+        setBusy(false);
+      }
     }
   }, [show]);
 
@@ -96,6 +105,7 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
 
   const cancel = () => {
     requestId.current++;
+    measuring.current = false;
     setBusy(false);
     invoke('cancel_scan').catch(() => {});
   };
@@ -112,41 +122,42 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(entries => setWidth(Math.floor(entries[0].contentRect.width)));
+    const observer = new ResizeObserver(entries => {
+      const { width, height } = entries[0].contentRect;
+      setBox({ w: Math.floor(width), h: Math.floor(height) });
+    });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [map]);
+  }, [map, layout]);
 
   const toggle = (path: string) =>
     setSelected(prev => {
       const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
+      if (!next.delete(path)) next.add(path);
       return next;
     });
 
   const cells = useMemo<Cell[]>(() => {
-    if (!map || width <= 0) return [];
-    const items: { entry: MapEntry | null; label: string; size: number }[] = map.entries.map(entry => ({
-      entry, label: entry.name, size: entry.size,
-    }));
-    if (map.other > 0) items.push({ entry: null, label: t('map.other', { n: map.other_count }), size: map.other });
-    items.sort((a, b) => b.size - a.size);
-    const rects = squarify(items.map(i => i.size), { x: 0, y: 0, w: width, h: MAP_HEIGHT });
-    return items.map((item, i) => ({
-      key: item.entry?.path ?? '__other__',
-      entry: item.entry,
-      label: item.label,
-      size: item.size,
-      rect: rects[i],
-    }));
-  }, [map, width, t]);
+    if (!map) return [];
+    const shown = map.entries.filter((e, i) => i < MAX_BUBBLES && e.size >= map.total * MIN_SHARE);
+    const rest = map.entries.slice(shown.length);
+    const other = map.other + rest.reduce((s, e) => s + e.size, 0);
+    const list: Cell[] = shown.map(entry => ({ key: entry.path, entry, label: entry.name, size: entry.size }));
+    if (other > 0) {
+      list.push({ key: OTHER, entry: null, label: t('map.other', { n: num(map.other_count + rest.length) }), size: other });
+    }
+    return list.sort((a, b) => b.size - a.size);
+  }, [map, t, num]);
+
+  const bubbles = useMemo(() => layoutBubbles(cells.map(c => c.size), box.w, box.h), [cells, box]);
 
   const chosen = (map?.entries ?? []).filter(e => selected.has(e.path));
-  const chosenBytes = chosen.reduce((sum, e) => sum + e.size, 0);
-  const canStart = chosen.length > 0 && confirmText === 'DELETE' && !preparing && !busy;
-  const canGoUp = trail.length > 1;
   const share = (size: number) => (map && map.total > 0 ? (size / map.total) * 100 : 0);
+  const safeOf = useMemo(() => {
+    const known = new Map((map?.entries ?? []).map(e => [e.path, safeBytesIn(e.path, e.size, found)]));
+    return (path: string) => known.get(path) ?? 0;
+  }, [map, found]);
+  const current = map?.entries.find(e => e.path === focused) ?? null;
 
   const startCleaning = async () => {
     if (!map) return;
@@ -165,245 +176,226 @@ export default function DiskMapView({ scanPath, onStartCleaning }: DiskMapViewPr
     }
   };
 
-  const outlineButton =
-    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline text-sm text-on-surface/70 hover:text-on-surface hover:bg-surface-bright disabled:opacity-50 transition-colors';
+  const starters = (
+    <>
+      <button onClick={() => start('')} disabled={busy} className="btn"><Home className="w-3.5 h-3.5" />{t('map.home')}</button>
+      {scanPath && (
+        <button onClick={() => start(scanPath)} disabled={busy} title={tildePath(scanPath)} className="btn">{t('map.scanFolder')}</button>
+      )}
+      <button onClick={chooseFolder} disabled={busy} className="btn"><FolderOpen className="w-3.5 h-3.5" />{t('map.chooseFolder')}</button>
+    </>
+  );
+
+  const progress = busy && (
+    <div className="flex items-center gap-3 text-[13px] text-muted" aria-live="polite">
+      <Loader2 className="w-4 h-4 animate-spin" /> {t('map.measuring')}
+      <button onClick={cancel} className="btn">{t('map.cancel')}</button>
+    </div>
+  );
+
+  const header = (
+    <PageHeader title={t('map.title')} subtitle={found.length > 0 ? t('map.bubbleIntro') : t('map.bubbleIntroNoScan')}>
+      {map && (
+        <Segmented<Layout>
+          label={t('map.view')} value={layout} onChange={setLayout}
+          options={[{ id: 'bubbles', label: t('map.bubbles') }, { id: 'list', label: t('map.list') }]}
+        />
+      )}
+    </PageHeader>
+  );
+
+  if (!map) {
+    return (
+      <>
+        {header}
+        <div className="flex-1 grid place-items-center px-8 pb-14">
+          <div className="flex flex-col items-center gap-4 text-center max-w-md">
+            <Orbit className="w-10 h-10 text-muted" strokeWidth={1.3} />
+            <div className="space-y-1">
+              <h2 className="text-[17px] font-semibold">{t('map.start')}</h2>
+              <p className="text-[13px] text-muted">{t('map.startHint')}</p>
+            </div>
+            {error && <p className="text-[13px] text-error">{t('map.failed', { error })}</p>}
+            {progress || <div className="flex flex-wrap justify-center gap-2">{starters}</div>}
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
-    <div className="max-w-5xl mx-auto px-6 py-8 space-y-5">
-      <header className="space-y-2">
-        <h2 className="text-2xl font-semibold tracking-tight">{t('map.title')}</h2>
-        <p className="text-sm text-on-surface/60">{t('map.intro')}</p>
-      </header>
-
-      <section className="bg-surface-container border border-outline rounded-2xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <button onClick={() => start('')} disabled={busy} className={outlineButton}>
-            <Home className="w-3.5 h-3.5" /> {t('map.home')}
-          </button>
-          {scanPath && (
-            <button onClick={() => start(scanPath)} disabled={busy} title={scanPath} className={outlineButton}>
-              {t('map.scanFolder')}
-            </button>
-          )}
-          <button onClick={chooseFolder} disabled={busy} className={outlineButton}>
-            <FolderOpen className="w-3.5 h-3.5" /> {t('map.chooseFolder')}
-          </button>
-          {map && (
-            <button onClick={refresh} disabled={busy} title={fromCache ? t('map.cached') : undefined} className={outlineButton}>
-              <RefreshCw className="w-3.5 h-3.5" /> {t('map.refresh')}
-            </button>
-          )}
-          {busy && (
-            <>
-              <span className="flex items-center gap-2 text-sm text-on-surface/60">
-                <Loader2 className="w-4 h-4 animate-spin" /> {t('map.measuring')}
-              </span>
-              <button onClick={cancel} className={outlineButton}>{t('map.cancel')}</button>
-            </>
-          )}
-        </div>
-
-        {map && (
-          <div className="flex flex-wrap items-center gap-2 text-sm" dir="ltr">
-            <button
-              onClick={() => goTo(trail.length - 2)}
-              disabled={!canGoUp || busy}
-              aria-label={t('map.up')}
-              title={t('map.up')}
-              className="p-1.5 rounded-md border border-outline text-on-surface/70 hover:text-on-surface hover:bg-surface-bright disabled:opacity-30"
-            >
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
-            <nav className="flex flex-wrap items-center gap-1 font-mono text-xs min-w-0" aria-label={t('map.label', { path: tildePath(map.path) })}>
-              {trail.map((p, i) => (
-                <span key={p} className="flex items-center gap-1">
-                  {i > 0 && <span className="text-on-surface/30">/</span>}
-                  <button
-                    onClick={() => goTo(i)}
-                    disabled={i === trail.length - 1 || busy}
-                    className={i === trail.length - 1 ? 'font-semibold' : 'text-primary hover:underline'}
-                    title={p}
-                  >
-                    {i === 0 ? tildePath(p) : lastSegment(p)}
-                  </button>
-                </span>
-              ))}
-            </nav>
-            <span className="ms-auto text-on-surface/60 tabular-nums" dir="auto">{t('map.total', { size: formatBytes(map.total) })}</span>
-          </div>
-        )}
-
-        {error && <p className="text-sm text-error">{t('map.failed', { error })}</p>}
-        {prepareError && <p className="text-sm text-error">{prepareError}</p>}
-
-        {!map && !busy && !error && (
+    <>
+      {header}
+      <div className="shrink-0 px-5 pb-1 flex flex-wrap items-center gap-2">
+        <div className="flex items-center h-9 rounded-full bg-control px-1.5 min-w-0" dir="ltr">
           <button
-            onClick={() => start(scanPath)}
-            className="px-4 py-2 bg-on-surface text-surface rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition"
+            onClick={() => goTo(trail.length - 2)}
+            disabled={trail.length < 2 || busy}
+            aria-label={t('map.up')}
+            title={t('map.up')}
+            className="w-7 h-7 rounded-full grid place-items-center hover:bg-fill disabled:opacity-35"
           >
-            {t('map.show')}
+            <ArrowUp className="w-3.5 h-3.5" />
           </button>
-        )}
-
-        {map && (
+          <nav className="flex items-center min-w-0 overflow-hidden text-[13px]" aria-label={t('map.label', { path: tildePath(map.path) })}>
+            {trail.map((p, i) => {
+              const last = i === trail.length - 1;
+              return (
+                <button
+                  key={p}
+                  onClick={() => goTo(i)}
+                  disabled={last || busy}
+                  title={tildePath(p)}
+                  className={`h-7 px-2 rounded-full truncate max-w-[160px] ${last ? 'font-semibold' : 'text-muted hover:bg-fill'}`}
+                >
+                  {i === 0 ? tildePath(p) : baseName(p)}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+        <span className="text-xs text-muted">{t('map.total', { size: formatBytes(map.total) })}</span>
+        <span className="flex-1" />
+        {progress || (
           <>
-            <div
-              ref={boxRef}
-              dir="ltr"
-              className={`relative w-full overflow-hidden rounded-xl border border-outline bg-surface-dim transition-opacity ${busy ? 'opacity-50' : ''}`}
-              style={{ height: MAP_HEIGHT }}
-              role="group"
-              aria-label={t('map.label', { path: tildePath(map.path) })}
-            >
-              {cells.length === 0 && (
-                <p className="absolute inset-0 grid place-items-center text-sm text-on-surface/50" dir="auto">{t('map.empty')}</p>
-              )}
-              {cells.map(cell => {
-                const { x, y, w, h } = cell.rect;
-                const entry = cell.entry;
-                const isSelected = entry !== null && selected.has(entry.path);
-                const interactive = entry !== null && !busy;
-                const roomy = w >= MIN_LABEL_W && h >= MIN_LABEL_H;
-                const pct = share(cell.size);
-                // Folders are tinted by how much of the folder they take; files stay neutral.
-                const tint = entry?.is_dir
-                  ? `color-mix(in srgb, var(--color-primary) ${Math.round(14 + Math.min(pct, 40) * 0.9)}%, var(--color-surface-container))`
-                  : undefined;
-                const tone = entry === null
-                  ? 'border-dashed border-outline bg-surface-container text-on-surface/55'
-                  : entry.is_dir
-                    ? 'border-primary/30 text-on-surface hover:brightness-125'
-                    : 'border-outline bg-surface-bright text-on-surface/85 hover:brightness-125';
-                const title = `${cell.label} · ${formatBytes(cell.size)} · ${t('map.percent', { value: pct.toFixed(1) })}`;
-                return (
-                  <div
-                    key={cell.key}
-                    role={interactive ? 'button' : undefined}
-                    tabIndex={interactive ? 0 : undefined}
-                    title={title}
-                    aria-label={title}
-                    aria-pressed={interactive ? isSelected : undefined}
-                    onClick={(e) => {
-                      if (!entry || busy) return;
-                      if (e.metaKey || e.ctrlKey || !entry.is_dir) toggle(entry.path);
-                      else open(entry.path);
-                    }}
-                    onKeyDown={(e) => {
-                      if (!entry || busy) return;
-                      if (e.key === 'Enter' && entry.is_dir) open(entry.path);
-                      if (e.key === ' ') { e.preventDefault(); toggle(entry.path); }
-                    }}
-                    className={`absolute box-border border p-1.5 overflow-hidden rounded-sm transition-[filter,box-shadow] select-none
-                      ${tone} ${interactive ? 'cursor-pointer' : 'cursor-default'}
-                      ${isSelected ? 'ring-2 ring-inset ring-primary z-10' : ''}`}
-                    style={{ left: x, top: y, width: Math.max(w - 2, 0), height: Math.max(h - 2, 0), margin: 1, backgroundColor: tint }}
-                  >
-                    {isSelected && (
-                      <span className="absolute top-1 end-1 grid place-items-center w-4 h-4 rounded-full bg-primary text-on-primary" aria-hidden>
-                        <Check className="w-3 h-3" strokeWidth={3} />
-                      </span>
-                    )}
-                    {roomy && (
-                      <span className="block leading-tight pe-4">
-                        <span className="flex items-center gap-1 text-xs font-medium">
-                          {entry?.is_dir && <Folder className="w-3 h-3 shrink-0 opacity-70" />}
-                          <span className="truncate">{cell.label}</span>
-                        </span>
-                        <span className="block text-[11px] opacity-70 tabular-nums">
-                          {formatBytes(cell.size)}{w >= 120 ? ` · ${t('map.percent', { value: pct.toFixed(0) })}` : ''}
-                        </span>
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <p className="text-xs text-on-surface/50">{t('map.hint')}</p>
-
-            {map.entries.length > 0 && (
-              <div className="rounded-xl border border-outline overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-outline bg-surface-bright/50 text-xs text-on-surface/60">{t('map.listTitle')}</div>
-                <ul className="divide-y divide-outline/60 max-h-[360px] overflow-y-auto">
-                  {map.entries.map(entry => {
-                    const isSelected = selected.has(entry.path);
-                    const pct = share(entry.size);
-                    return (
-                      <li
-                        key={entry.path}
-                        className={`flex items-center gap-3 px-4 py-2 transition-colors ${isSelected ? 'bg-surface-bright' : 'hover:bg-surface-bright/50'}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggle(entry.path)}
-                          aria-label={t('map.select', { name: entry.name })}
-                          className="w-4 h-4 accent-[var(--color-primary)] shrink-0"
-                        />
-                        {entry.is_dir
-                          ? <Folder className="w-4 h-4 shrink-0 text-primary/80" />
-                          : <FileIcon className="w-4 h-4 shrink-0 text-on-surface/40" />}
-                        <div className="min-w-0 flex-1 space-y-1">
-                          {entry.is_dir ? (
-                            <button
-                              onClick={() => open(entry.path)}
-                              disabled={busy}
-                              title={t('map.openFolder')}
-                              className="block max-w-full text-sm font-medium truncate text-start hover:underline" dir="ltr"
-                            >
-                              {entry.name}
-                            </button>
-                          ) : (
-                            <span className="block text-sm truncate" dir="ltr" title={entry.path}>{entry.name}</span>
-                          )}
-                          <div className="h-1 rounded-full bg-surface-bright overflow-hidden" aria-hidden>
-                            <div className="h-full rounded-full bg-primary/70" style={{ width: `${Math.max(pct, 0.5)}%` }} />
-                          </div>
-                        </div>
-                        <span className="w-14 text-end text-xs text-on-surface/50 tabular-nums shrink-0">{t('map.percent', { value: pct.toFixed(1) })}</span>
-                        <span className="w-20 text-end text-sm tabular-nums shrink-0">{formatBytes(entry.size)}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
+            {starters}
+            <button onClick={refresh} title={fromCache ? t('map.cached') : t('map.refresh')} aria-label={t('map.refresh')} className="btn btn-icon">
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
           </>
         )}
-      </section>
-
-      {chosen.length > 0 && (
-        <section className="sticky bottom-4 bg-surface-container border border-outline rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 shadow-lg">
-          <div className="text-sm tabular-nums">
-            <span className="font-semibold">{tn('map.selected', chosen.length)}</span>
-            <span className="text-on-surface/60">{t('map.selectedNote', { size: formatBytes(chosenBytes) })}</span>
-            <button onClick={() => setSelected(new Set())} className="ms-3 text-xs underline text-on-surface/60 hover:text-on-surface">
-              {t('map.clearSelection')}
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-error/40 bg-error/10 text-xs">
-              <ShieldAlert className="w-4 h-4 text-error shrink-0" />
-              <span className="text-error font-medium hidden sm:inline">{t('map.typeDelete')}</span>
-              <input
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder="DELETE"
-                dir="ltr"
-                aria-label={t('map.typeDeleteLabel')}
-                className="w-28 bg-surface border border-error/40 rounded-md px-2 py-1 text-xs font-mono outline-none focus:border-error text-error placeholder:text-error/40"
-              />
-            </div>
-            <button
-              onClick={startCleaning}
-              disabled={!canStart}
-              className="px-5 py-2.5 bg-on-surface text-surface rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {t('map.moveToTrash')}
-            </button>
-          </div>
-        </section>
+      </div>
+      {(error || prepareError) && (
+        <p className="px-5 pt-1 text-[13px] text-error">{error ? t('map.failed', { error }) : prepareError}</p>
       )}
-    </div>
+
+      {layout === 'bubbles' ? (
+        <div
+          ref={boxRef}
+          dir="ltr"
+          role="group"
+          aria-label={t('map.label', { path: tildePath(map.path) })}
+          className={`relative flex-1 min-h-0 mx-5 my-2 transition-opacity ${busy ? 'opacity-50' : ''}`}
+        >
+          {cells.length === 0 && <p className="absolute inset-0 grid place-items-center text-sm text-muted" dir="auto">{t('map.empty')}</p>}
+          {bubbles.map((b, i) => {
+            const { key, entry, label, size } = cells[i];
+            const picked = entry !== null && selected.has(entry.path);
+            const percent = t('map.percent', { value: share(size).toFixed(share(size) < 10 ? 1 : 0) });
+            const text = `${label}, ${formatBytes(size)}, ${percent}`;
+            const style = {
+              left: b.x - b.r, top: b.y - b.r, width: b.r * 2, height: b.r * 2,
+              ['--hue' as string]: entry ? HUES[(i + trail.length - 1) % HUES.length] : '#8a979c',
+              animationDelay: `${i * 35}ms`,
+            };
+            const inside = (
+              <>
+                {entry && <Liquid level={safeOf(entry.path) / size} color="rgba(16, 185, 129, .88)" wave={12} />}
+                <span aria-hidden className="shine" />
+                {b.r >= 34 && (
+                  <span className="absolute inset-0 flex flex-col items-center justify-center px-[9%] text-center">
+                    <span className="font-bold tracking-tight leading-[1.15] whitespace-nowrap" style={{ fontSize: Math.min(32, Math.max(11, b.r * 0.24)) }}>
+                      {formatBytes(size)}
+                    </span>
+                    <span className="max-w-full truncate font-medium" dir="auto" style={{ fontSize: Math.min(14, Math.max(10.5, b.r * 0.13)) }}>{label}</span>
+                  </span>
+                )}
+                {picked && (
+                  <span aria-hidden className="absolute top-[12%] left-1/2 -translate-x-1/2 z-10 w-5 h-5 rounded-full bg-primary text-white grid place-items-center">
+                    <Check className="w-3 h-3" strokeWidth={3} />
+                  </span>
+                )}
+              </>
+            );
+            if (!entry) return <div key={`${map.path}:${key}`} className="bubble" style={style} title={text}>{inside}</div>;
+            return (
+              <button
+                key={`${map.path}:${key}`}
+                className="bubble"
+                style={style}
+                title={text}
+                aria-label={text}
+                aria-pressed={focused === entry.path}
+                disabled={busy}
+                onClick={(e) => {
+                  setFocused(entry.path);
+                  if (e.metaKey || e.ctrlKey) toggle(entry.path);
+                }}
+                onDoubleClick={() => { if (entry.is_dir) open(entry.path); }}
+              >
+                {inside}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <ul className={`flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-0.5 ${busy ? 'opacity-50' : ''}`}>
+          {map.entries.length === 0 && <li className="py-14 text-center text-sm text-muted">{t('map.empty')}</li>}
+          {map.entries.map(entry => (
+            <li
+              key={entry.path}
+              onClick={() => setFocused(entry.path)}
+              onDoubleClick={() => { if (entry.is_dir && !busy) open(entry.path); }}
+              className={`flex items-center gap-3 px-3 py-2 rounded-2xl text-[13px] ${focused === entry.path ? 'bg-fill' : 'hover:bg-card'}`}
+            >
+              <Checkbox checked={selected.has(entry.path)} onChange={() => toggle(entry.path)} label={t('map.select', { name: entry.name })} />
+              {entry.is_dir ? <Folder className="w-4 h-4 shrink-0 text-accent" /> : <FileIcon className="w-4 h-4 shrink-0 text-muted" />}
+              {entry.is_dir ? (
+                <button onClick={() => open(entry.path)} disabled={busy} title={t('map.openFolder')} dir="ltr" className="w-[34%] font-semibold truncate text-start hover:underline">
+                  {entry.name}
+                </button>
+              ) : (
+                <span dir="ltr" title={tildePath(entry.path)} className="w-[34%] font-semibold truncate text-start">{entry.name}</span>
+              )}
+              <span aria-hidden className="flex-1 h-1.5 rounded-full bg-fill overflow-hidden flex">
+                <span className="h-full bg-muted" style={{ width: `${share(entry.size - safeOf(entry.path))}%` }} />
+                <span className="h-full bg-[#10b981]" style={{ width: `${share(safeOf(entry.path))}%` }} />
+              </span>
+              <span className="w-12 text-end text-xs text-muted">{t('map.percent', { value: share(entry.size).toFixed(1) })}</span>
+              <span className="w-20 text-end font-semibold">{formatBytes(entry.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="shrink-0 px-3.5 pb-3.5">
+        {chosen.length > 0 ? (
+          <TrashBar
+            title={`${tn('map.selected', chosen.length)}: ${chosen.map(e => e.name).join(', ')}`}
+            note={t('map.selectedNote', { size: formatBytes(chosen.reduce((s, e) => s + e.size, 0)) })}
+            prompt={t('map.typeDelete')}
+            action={t('map.moveToTrash')}
+            busy={preparing || busy}
+            onConfirm={startCleaning}
+            clear={{ label: t('map.clearSelection'), onClear: () => setSelected(new Set()) }}
+          />
+        ) : (
+          <div className="glass min-h-[58px] rounded-[29px] ps-[22px] pe-2.5 py-2.5 flex items-center gap-2.5">
+            {current ? (
+              <>
+                <div className="flex-1 min-w-0" aria-live="polite">
+                  <div className="text-[15px] font-semibold truncate"><bdi>{current.name}</bdi>, {formatBytes(current.size)}</div>
+                  <div className="text-xs text-muted truncate">
+                    {t('map.share', { value: share(current.size).toFixed(share(current.size) < 10 ? 1 : 0) })}
+                    {safeOf(current.path) > 0 && `. ${t('map.safe', { size: formatBytes(safeOf(current.path)) })}`}
+                  </div>
+                </div>
+                <button onClick={() => toggle(current.path)} className="btn h-[38px]"><Trash2 className="w-3.5 h-3.5" />{t('map.pickForTrash')}</button>
+                {safeOf(current.path) > 0 && (
+                  <button onClick={onReview} className="btn h-[38px]">
+                    <span className="w-2 h-2 rounded-full bg-[#10b981]" />{t('map.reviewSafe')}
+                  </button>
+                )}
+                {current.is_dir && (
+                  <button onClick={() => open(current.path)} disabled={busy} className="btn btn-primary h-[38px]">{t('map.open')}</button>
+                )}
+              </>
+            ) : (
+              <p className="text-[13px] text-muted">{t('map.pickHint')}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

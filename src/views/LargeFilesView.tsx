@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { FolderOpen, Home, Loader2, ShieldAlert } from 'lucide-react';
+import { FolderOpen, Home, Loader2 } from 'lucide-react';
 import { invoke, formatBytes } from '../lib/tauri';
 import { formatAge } from '../lib/age';
+import { baseName as fileName, parentPath, tildePath } from '../lib/paths';
 import { useI18n, type MessageKey } from '../i18n';
+import { Checkbox, PageHeader, Segmented } from '../components/ui';
+import TrashBar from '../components/TrashBar';
 
 interface LargeFilesViewProps {
   /** The folder chosen on the Scan screen, offered as a shortcut. */
@@ -32,9 +35,6 @@ const MODES: { id: Mode; label: MessageKey; command: string; sizes: number[]; de
   },
 ];
 
-const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
-const fileName = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
-const parentPath = (path: string) => tildePath(path.split('/').slice(0, -1).join('/') || '/');
 const sizeLabel = (mb: number) => (mb >= 1000 ? `${mb / 1000} GB` : `${mb} MB`);
 
 export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning }: LargeFilesViewProps) {
@@ -49,7 +49,6 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmText, setConfirmText] = useState('');
 
   const current = MODES.find(m => m.id === mode) ?? MODES[0];
 
@@ -57,7 +56,6 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
     setFiles(null);
     setGroups(null);
     setSelected(new Set());
-    setConfirmText('');
     setError(null);
   };
 
@@ -125,36 +123,34 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
   const flat = mode === 'large' ? files ?? [] : (groups ?? []).flatMap(g => g.items);
   const chosen = flat.filter(i => selected.has(i.id));
   const chosenBytes = chosen.reduce((sum, i) => sum + i.size_bytes, 0);
-  const canStart = chosen.length > 0 && confirmText === 'DELETE';
   const nowMs = Date.now();
   const where = searchedFolder ? tildePath(searchedFolder) : t('large.yourHome');
   const wastedTotal = (groups ?? []).reduce((sum, g) => sum + g.wasted, 0);
 
   const renderRow = (item: CleanupItem, lastCopy: boolean) => (
     <li key={item.id} className="flex items-center gap-3 px-5 py-3">
-      <input
-        type="checkbox"
-        checked={selected.has(item.id)}
-        disabled={lastCopy}
-        onChange={() => toggle(item.id)}
-        aria-label={t('large.select', { name: fileName(item.path) })}
-        title={lastCopy ? t('large.keepOne') : undefined}
-        className="w-4 h-4 accent-[var(--color-primary)] shrink-0 disabled:opacity-40"
-      />
+      <span title={lastCopy ? t('large.keepOne') : undefined} className="flex">
+        <Checkbox
+          checked={selected.has(item.id)}
+          disabled={lastCopy}
+          onChange={() => toggle(item.id)}
+          label={t('large.select', { name: fileName(item.path) })}
+        />
+      </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm font-medium truncate" title={item.path}>{fileName(item.path)}</span>
-          <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-bright text-on-surface/60 shrink-0">{item.file_type}</span>
+          <span className="text-[11px] px-1.5 py-0.5 rounded bg-fill text-muted shrink-0">{item.file_type}</span>
         </div>
-        <div className="text-xs text-on-surface/50 truncate font-mono" title={item.path}>{parentPath(item.path)}</div>
+        <div className="text-xs text-muted truncate font-mono rtl:text-end" dir="ltr" title={item.path}>{parentPath(item.path)}</div>
         {item.last_active !== null && (
-          <div className="text-[11px] text-on-surface/45">{t('large.modified', { age: formatAge(item.last_active, nowMs, { t, tn }) })}</div>
+          <div className="text-[11px] text-muted">{t('large.modified', { age: formatAge(item.last_active, nowMs, { t, tn }) })}</div>
         )}
         {item.description.includes('syncs to the cloud') && (
           <div className="text-[11px] text-warning">{t('large.cloud')}</div>
         )}
       </div>
-      <button onClick={() => reveal(item.id)} className="text-xs text-on-surface/60 hover:text-on-surface shrink-0">
+      <button onClick={() => reveal(item.id)} className="link shrink-0">
         {t('large.showInFinder')}
       </button>
       <span className="w-24 text-end text-sm tabular-nums shrink-0">{formatBytes(item.size_bytes)}</span>
@@ -162,34 +158,22 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
   );
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-8 space-y-5">
-      <header className="space-y-3">
-        <h2 className="text-2xl font-semibold tracking-tight">{t('large.title')}</h2>
-        <div className="inline-flex rounded-lg border border-outline p-0.5" role="tablist">
-          {MODES.map(m => (
-            <button
-              key={m.id}
-              role="tab"
-              aria-selected={mode === m.id}
-              onClick={() => switchMode(m.id)}
-              disabled={busy}
-              className={`px-3 py-1.5 rounded-md text-sm transition-colors ${mode === m.id ? 'bg-surface-bright font-semibold' : 'text-on-surface/60 hover:text-on-surface'}`}
-            >
-              {t(m.label)}
-            </button>
-          ))}
-        </div>
-        <p className="text-sm text-on-surface/60">
-          {t(current.intro)} {t('large.trashNote')}
-        </p>
-      </header>
+    <>
+    <PageHeader title={t('large.title')} subtitle={t('large.trashNote')}>
+      <Segmented
+        label={t('large.title')} value={mode} onChange={switchMode} disabled={busy}
+        options={MODES.map(m => ({ id: m.id, label: t(m.label) }))}
+      />
+    </PageHeader>
+    <div className="flex-1 overflow-y-auto px-5 pb-5 space-y-4">
+      <p className="text-[13px] text-muted">{t(current.intro)}</p>
 
-      <section className="bg-surface-container border border-outline rounded-2xl p-5 space-y-4">
+      <section className="card p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-on-surface/50 me-1">{t('large.searchIn')}</span>
+          <span className="text-xs text-muted me-1">{t('large.searchIn')}</span>
           <button
             onClick={() => setFolder('')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm ${folder === '' ? 'border-primary text-primary' : 'border-outline text-on-surface/70 hover:text-on-surface'}`}
+            className={`btn ${folder === '' ? 'text-accent font-bold' : ''}`}
           >
             <Home className="w-3.5 h-3.5" /> {t('large.home')}
           </button>
@@ -197,29 +181,29 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
             <button
               onClick={() => setFolder(scanPath)}
               title={scanPath}
-              className={`px-3 py-1.5 rounded-lg border text-sm ${folder === scanPath ? 'border-primary text-primary' : 'border-outline text-on-surface/70 hover:text-on-surface'}`}
+              className={`btn ${folder === scanPath ? 'text-accent font-bold' : ''}`}
             >
               {t('large.scanFolder')}
             </button>
           )}
           <button
             onClick={chooseFolder}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline text-sm text-on-surface/70 hover:text-on-surface"
+            className="btn"
           >
             <FolderOpen className="w-3.5 h-3.5" /> {t('large.chooseFolder')}
           </button>
         </div>
         {folder !== '' && folder !== scanPath && (
-          <p className="text-xs text-on-surface/50 font-mono truncate" title={folder}>{tildePath(folder)}</p>
+          <p className="text-xs text-muted font-mono truncate rtl:text-end" dir="ltr" title={folder}>{tildePath(folder)}</p>
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-on-surface/70">
+          <label className="flex items-center gap-2 text-sm text-muted">
             {mode === 'large' ? t('large.biggerThan') : t('large.filesBiggerThan')}
             <select
               value={minMb}
               onChange={(e) => setMinMb(Number(e.target.value))}
-              className="bg-surface-dim border border-outline rounded-lg px-3 py-1.5 text-sm outline-none focus:border-primary/60"
+              className="field"
             >
               {current.sizes.map(mb => (
                 <option key={mb} value={mb}>{sizeLabel(mb)}</option>
@@ -228,23 +212,23 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
           </label>
           {busy ? (
             <>
-              <span className="flex items-center gap-2 text-sm text-on-surface/60">
+              <span className="flex items-center gap-2 text-sm text-muted">
                 <Loader2 className="w-4 h-4 animate-spin" /> {mode === 'large' ? t('large.searching') : t('large.searchingDup')}
               </span>
-              <button onClick={cancel} className="px-3 py-1.5 rounded-lg border border-outline text-sm text-on-surface/70 hover:text-on-surface">
+              <button onClick={cancel} className="btn">
                 {t('large.cancel')}
               </button>
             </>
           ) : (
             <button
               onClick={search}
-              className="px-4 py-2 bg-on-surface text-surface rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition"
+              className="btn btn-primary"
             >
               {mode === 'large' ? t('large.findLarge') : t('large.findDup')}
             </button>
           )}
         </div>
-        <p className="text-xs text-on-surface/45">
+        <p className="text-xs text-muted">
           {t('large.skipped')}
         </p>
       </section>
@@ -252,15 +236,15 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
       {error && <p className="text-sm text-error">{error}</p>}
 
       {mode === 'large' && files !== null && files.length === 0 && (
-        <p className="text-sm text-on-surface/60">{t('large.noneLarge', { size: sizeLabel(minMb), where })}</p>
+        <p className="text-sm text-muted">{t('large.noneLarge', { size: sizeLabel(minMb), where })}</p>
       )}
       {mode === 'duplicates' && groups !== null && groups.length === 0 && (
-        <p className="text-sm text-on-surface/60">{t('large.noneDup', { size: sizeLabel(minMb), where })}</p>
+        <p className="text-sm text-muted">{t('large.noneDup', { size: sizeLabel(minMb), where })}</p>
       )}
 
       {mode === 'large' && files !== null && files.length > 0 && (
-        <section className="bg-surface-container border border-outline rounded-2xl overflow-hidden">
-          <div className="px-5 py-3 border-b border-outline text-sm text-on-surface/60 tabular-nums">
+        <section className="card overflow-hidden">
+          <div className="px-5 py-3 border-b border-outline text-sm text-muted tabular-nums">
             {tn('large.fileCount', files.length, { where, size: formatBytes(files.reduce((s, i) => s + i.size_bytes, 0)) })}
           </div>
           <ul className="divide-y divide-outline">{files.map(item => renderRow(item, false))}</ul>
@@ -270,19 +254,19 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
       {mode === 'duplicates' && groups !== null && groups.length > 0 && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-on-surface/60 tabular-nums">
+            <p className="text-sm text-muted tabular-nums">
               {tn('large.setCount', groups.length, { where, size: formatBytes(wastedTotal) })}
             </p>
             <button
               onClick={selectExtras}
-              className="px-3 py-1.5 rounded-lg border border-outline text-sm text-on-surface/70 hover:text-on-surface"
+              className="btn"
             >
               {t('large.keepOldest')}
             </button>
           </div>
           {groups.map(group => (
-            <section key={group.items[0].id} className="bg-surface-container border border-outline rounded-2xl overflow-hidden">
-              <div className="px-5 py-3 border-b border-outline text-sm text-on-surface/60 tabular-nums">
+            <section key={group.items[0].id} className="card overflow-hidden">
+              <div className="px-5 py-3 border-b border-outline text-sm text-muted tabular-nums">
                 {t('large.copies', { n: group.items.length, each: formatBytes(group.size_each), wasted: formatBytes(group.wasted) })}
               </div>
               <ul className="divide-y divide-outline">
@@ -293,35 +277,18 @@ export default function LargeFilesView({ scanPath, ignoredPaths, onStartCleaning
         </>
       )}
 
-      {chosen.length > 0 && (
-        <section className="sticky bottom-4 bg-surface-container border border-outline rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4 shadow-lg">
-          <div className="text-sm tabular-nums">
-            <span className="font-semibold">{tn('large.selected', chosen.length)}</span>
-            <span className="text-on-surface/60">{t('large.selectedNote', { size: formatBytes(chosenBytes) })}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-error/40 bg-error/10 text-xs">
-              <ShieldAlert className="w-4 h-4 text-error shrink-0" />
-              <span className="text-error font-medium hidden sm:inline">{t('large.typeDelete')}</span>
-              <input
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder="DELETE"
-                dir="ltr"
-                aria-label={t('large.typeDeleteLabel')}
-                className="w-28 bg-surface border border-error/40 rounded-md px-2 py-1 text-xs font-mono outline-none focus:border-error text-error placeholder:text-error/40"
-              />
-            </div>
-            <button
-              onClick={() => onStartCleaning(chosen)}
-              disabled={!canStart}
-              className="px-5 py-2.5 bg-on-surface text-surface rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {t('large.moveToTrash')}
-            </button>
-          </div>
-        </section>
-      )}
     </div>
+    {chosen.length > 0 && (
+      <div className="shrink-0 px-3.5 pb-3.5">
+        <TrashBar
+          title={tn('large.selected', chosen.length)}
+          note={t('large.selectedNote', { size: formatBytes(chosenBytes) })}
+          prompt={t('large.typeDelete')}
+          action={t('large.moveToTrash')}
+          onConfirm={() => onStartCleaning(chosen)}
+        />
+      </div>
+    )}
+    </>
   );
 }

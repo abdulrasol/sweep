@@ -1,224 +1,111 @@
-import { useState, useEffect, useMemo, type ReactNode } from 'react';
-import { Channel } from '@tauri-apps/api/core';
-import {
-  Search, Check, AlertTriangle, RefreshCw, EyeOff, Lock, FolderSearch,
-  ChevronDown, ShieldCheck, ShieldAlert, ArrowDownWideNarrow, X, Square,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ChevronDown, EyeOff, FolderSearch, ListChecks, Lock, RefreshCw, Search, Square, Trash2 } from 'lucide-react';
 import { invoke, formatBytes } from '../lib/tauri';
-import { BrandTile, groupIcon } from '../lib/brands';
+import { BrandTile, tileColor } from '../lib/brands';
 import { goesPermanent } from '../lib/deleteMode';
-import { moduleTitle } from '../lib/modules';
+import { moduleDef, moduleTitle } from '../lib/modules';
 import { formatAge } from '../lib/age';
+import { baseName, isToolItem, tildePath } from '../lib/paths';
+import { isAutoSelectable, type ScanState } from '../lib/useScan';
 import { useI18n, type MessageKey } from '../i18n';
+import { Checkbox, Dropdown, Orb, PageHeader, type Option } from '../components/ui';
+import ConfirmSheet from '../components/ConfirmSheet';
 
 interface ReviewViewProps {
+  scan: ScanState;
+  /** A folder was chosen, so a scan can run. */
+  canScan: boolean;
   scanPath: string;
-  selectedModules: string[];
-  ignoredPaths: string[];
-  maxDepth: number;
   deleteMode: 'trash' | 'permanent';
+  confirming: boolean;
+  onConfirmingChange: (open: boolean) => void;
   onIgnore: (path: string) => void;
   onStartCleaning: (items: CleanupItem[]) => void;
+  onScanAgain: () => void;
   onChangeScope: () => void;
 }
 
-type SafetyFilter = 'ALL' | SafetyLevel;
 type SortKey = 'size' | 'name' | 'age';
 
-type ScanProgressEvent =
-  | { kind: 'phase'; label: string }
-  | { kind: 'path'; path: string }
-  | { kind: 'measuring'; done: number; total: number; bytes: number };
-
+const ALL = 'ALL';
+/** Tool buttons shown side by side; the rest are in a menu. */
+const TOOL_BUTTONS = 6;
 const GROUP_ORDER = ['Projects', 'Dev Tools', 'AI Tools', 'Editors', 'System & Apps'];
-
-const SAFETY_STYLE: Record<SafetyLevel, { badge: string; dot: string; label: MessageKey }> = {
-  SAFE: { badge: 'bg-safe/10 text-safe border-safe/30', dot: 'bg-safe', label: 'safety.safe' },
-  REVIEW: { badge: 'bg-warning/10 text-warning border-warning/30', dot: 'bg-warning', label: 'safety.review' },
-  DANGER: { badge: 'bg-error/10 text-error border-error/30', dot: 'bg-error', label: 'safety.danger' },
-};
+const LEVELS: { id: SafetyLevel; label: MessageKey; color: string; text: string }[] = [
+  { id: 'SAFE', label: 'safety.safe', color: '#10b981', text: 'text-safe' },
+  { id: 'REVIEW', label: 'safety.review', color: '#f5a524', text: 'text-warning' },
+  { id: 'DANGER', label: 'safety.danger', color: '#f2555a', text: 'text-error' },
+];
+const levelOf = (id: SafetyLevel) => LEVELS.find(l => l.id === id) ?? LEVELS[2];
 
 const sum = (list: CleanupItem[]) => list.reduce((acc, i) => acc + i.size_bytes, 0);
 
-/** Full path abbreviated with '~' for home and middle ellipsis when too long. */
-const formatFullPath = (path: string, max = 70) => {
-  const home = path.replace(/^\/Users\/[^/]+/, '~');
-  if (home.length <= max) return home;
-  const keep = Math.floor((max - 1) / 2);
-  return `${home.slice(0, keep)}…${home.slice(-keep)}`;
-};
-
-const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
-
-/** Displays previous path segment (muted) and last segment (semibold). */
-function renderPathTitle(path: string) {
-  const parts = path.split('/').filter(Boolean);
-  const last = parts[parts.length - 1] || path;
-  const prev = parts.length > 1 ? parts[parts.length - 2] : null;
-
-  return (
-    <span className="text-sm font-semibold truncate" dir="ltr" title={path}>
-      {prev && <span className="text-on-surface/50 font-normal">{prev} / </span>}
-      <span>{last}</span>
-    </span>
-  );
+function groupBy(items: CleanupItem[], key: (i: CleanupItem) => string): [string, CleanupItem[]][] {
+  const map = new Map<string, CleanupItem[]>();
+  for (const i of items) {
+    const list = map.get(key(i));
+    if (list) list.push(i);
+    else map.set(key(i), [i]);
+  }
+  return [...map.entries()];
 }
 
-/** Relative size bar width: sqrt(size / maxSize) * 100%, min 3% for size > 0. */
-const sizeBarWidth = (size: number, max: number): number => {
-  if (size <= 0 || max <= 0) return 0;
-  const pct = Math.sqrt(size / max) * 100;
-  return Math.max(3, Math.min(100, pct));
-};
+/** Bar length on a square-root scale, so small items stay visible next to huge ones. */
+const barWidth = (size: number, max: number) =>
+  size <= 0 || max <= 0 ? 0 : Math.max(3, Math.min(100, Math.sqrt(size / max) * 100));
 
-function Chip({ active, onClick, children, title }: {
-  active: boolean; onClick: () => void; children: ReactNode; title?: string;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors
-        ${active
-          ? 'bg-on-surface text-surface border-on-surface'
-          : 'bg-surface border-outline text-on-surface/70 hover:border-outline-variant hover:text-on-surface'}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Checkbox({ checked, partial, disabled, onClick, label }: {
-  checked: boolean; partial?: boolean; disabled?: boolean; onClick: () => void; label: string;
-}) {
-  return (
-    <button
-      role="checkbox"
-      aria-checked={partial ? 'mixed' : checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className={`w-4 h-4 shrink-0 rounded border flex items-center justify-center transition-colors
-        ${checked || partial ? 'bg-on-surface border-on-surface text-surface' : 'border-outline-variant hover:border-outline text-on-surface bg-surface'}
-        ${disabled ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer'}`}
-    >
-      {checked && <Check className="w-3 h-3" strokeWidth={3} />}
-      {!checked && partial && <span className="w-2 h-0.5 bg-surface rounded" />}
-    </button>
-  );
-}
-
-export default function ReviewView({ scanPath, selectedModules, ignoredPaths, maxDepth, deleteMode, onIgnore, onStartCleaning, onChangeScope }: ReviewViewProps) {
-  const { t, td, tn } = useI18n();
-  const [items, setItems] = useState<CleanupItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [confirmText, setConfirmText] = useState('');
-  const [scanNonce, setScanNonce] = useState(0);
-
-  // Null until the engine reports a phase; the first phase is shown in the interface language.
-  const [phaseLabel, setPhaseLabel] = useState<string | null>(null);
-  const [currentPath, setCurrentPath] = useState('');
-  const [measuring, setMeasuring] = useState<{ done: number; total: number; bytes: number } | null>(null);
-  const [stopping, setStopping] = useState(false);
+export default function ReviewView({
+  scan, canScan, scanPath, deleteMode, confirming, onConfirmingChange,
+  onIgnore, onStartCleaning, onScanAgain, onChangeScope,
+}: ReviewViewProps) {
+  const { t, td, tn, num } = useI18n();
+  const { items, selectedIds, select } = scan;
 
   const [query, setQuery] = useState('');
-  const [groupFilter, setGroupFilter] = useState<string>('ALL');
-  const [typeFilter, setTypeFilter] = useState<string>('ALL');
-  const [safetyFilter, setSafetyFilter] = useState<SafetyFilter>('ALL');
-  const [toolFilter, setToolFilter] = useState<string>('ALL');
-  const [ageFilter, setAgeFilter] = useState<string>('ALL');
+  const [level, setLevel] = useState<string>(ALL);
+  const [tool, setTool] = useState<string>(ALL);
+  const [group, setGroup] = useState<string>(ALL);
+  const [type, setType] = useState<string>(ALL);
+  const [age, setAge] = useState<string>(ALL);
   const [sortKey, setSortKey] = useState<SortKey>('size');
-  const [showAllTypes, setShowAllTypes] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    const run = async () => {
-      setLoading(true);
-      setStopping(false);
-      setPhaseLabel(null);
-      setCurrentPath('');
-      setMeasuring(null);
-      try {
-        const channel = new Channel<ScanProgressEvent>();
-        channel.onmessage = (event) => {
-          if (event.kind === 'phase') setPhaseLabel(event.label);
-          else if (event.kind === 'path') setCurrentPath(event.path);
-          else if (event.kind === 'measuring') setMeasuring(event);
-        };
-        const data = await invoke<CleanupItem[]>('scan_environment', {
-          path: scanPath,
-          modules: selectedModules,
-          ignoredPaths,
-          maxDepth,
-          onEvent: channel,
-        });
-        setItems(data);
-        // Pre-select only SAFE items that are not blocked by a running app.
-        setSelectedIds(new Set(data.filter(i => i.status === 'SAFE' && !i.blocked_by).map(i => i.id)));
-        setScanError(null);
-      } catch (err) {
-        if (String(err) === 'Scan cancelled.') {
-          onChangeScope();
-          return;
-        }
-        console.error('Scan failed:', err);
-        setScanError(String(err));
-      } finally {
-        setLoading(false);
-      }
-    };
-    run();
-    // ignoredPaths is read at scan time; ignoring an item removes it locally without a rescan.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanPath, selectedModules, scanNonce, maxDepth]);
-
-  // ----- Derived data -------------------------------------------------------
-
-  const groups = useMemo(() => {
-    const map = new Map<string, CleanupItem[]>();
-    for (const i of items) map.set(i.group, [...(map.get(i.group) ?? []), i]);
-    return [...map.entries()].sort(
-      (a, b) => (GROUP_ORDER.indexOf(a[0]) + 99) % 99 - (GROUP_ORDER.indexOf(b[0]) + 99) % 99,
-    );
-  }, [items]);
-
-  const toolOptions = useMemo(() => {
-    const map = new Map<string, CleanupItem[]>();
-    for (const i of items) map.set(i.module, [...(map.get(i.module) ?? []), i]);
-    return [...map.entries()]
+  const tools = useMemo(
+    () => groupBy(items, i => i.module)
       .map(([id, list]) => ({ id, count: list.length, size: sum(list) }))
-      .sort((a, b) => b.size - a.size);
-  }, [items]);
-
-  // A rescan or removals may leave the chosen tool with no items.
-  useEffect(() => {
-    if (toolFilter !== 'ALL' && !items.some(i => i.module === toolFilter)) setToolFilter('ALL');
-  }, [items, toolFilter]);
-
-  const inGroup = useMemo(
-    () => (groupFilter === 'ALL' ? items : items.filter(i => i.group === groupFilter)),
-    [items, groupFilter],
+      .sort((a, b) => b.size - a.size),
+    [items],
   );
+  const groups = useMemo(
+    () => groupBy(items, i => i.group)
+      .sort((a, b) => (GROUP_ORDER.indexOf(a[0]) + 99) % 99 - (GROUP_ORDER.indexOf(b[0]) + 99) % 99),
+    [items],
+  );
+  const types = useMemo(() => groupBy(items, i => i.type).sort((a, b) => sum(b[1]) - sum(a[1])), [items]);
 
-  const types = useMemo(() => {
-    const map = new Map<string, CleanupItem[]>();
-    for (const i of inGroup) map.set(i.type, [...(map.get(i.type) ?? []), i]);
-    return [...map.entries()].sort((a, b) => sum(b[1]) - sum(a[1]));
-  }, [inGroup]);
+  // A new scan or a removal may leave a chosen filter with nothing behind it.
+  useEffect(() => {
+    if (tool !== ALL && !tools.some(x => x.id === tool)) setTool(ALL);
+    if (group !== ALL && !groups.some(([g]) => g === group)) setGroup(ALL);
+    if (type !== ALL && !types.some(([x]) => x === type)) setType(ALL);
+  }, [tools, groups, types, tool, group, type]);
+
+  /** Every filter but the safety level: the three tiles show totals of these. */
+  const matching = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const oldest = age === ALL ? null : Date.now() / 1000 - Number(age) * 86_400;
+    return items.filter(i =>
+      (tool === ALL || i.module === tool) &&
+      (group === ALL || i.group === group) &&
+      (type === ALL || i.type === type) &&
+      (oldest === null || (i.last_active !== null && i.last_active < oldest)) &&
+      (!q || [i.path, i.type, i.file_type, moduleTitle(i.module), td(`module.${i.module}.title`, '')]
+        .some(text => text.toLowerCase().includes(q))),
+    );
+  }, [items, tool, group, type, age, query, td]);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const nowSec = Math.floor(Date.now() / 1000);
-    const olderThanSecs = ageFilter === 'ALL' ? null : Number(ageFilter) * 86_400;
-    const list = inGroup.filter(i =>
-      (toolFilter === 'ALL' || i.module === toolFilter) &&
-      (typeFilter === 'ALL' || i.type === typeFilter) &&
-      (safetyFilter === 'ALL' || i.status === safetyFilter) &&
-      (olderThanSecs === null || (i.last_active !== null && nowSec - i.last_active > olderThanSecs)) &&
-      (!q || i.path.toLowerCase().includes(q) || i.type.toLowerCase().includes(q) || i.file_type.toLowerCase().includes(q) || moduleTitle(i.module).toLowerCase().includes(q)),
-    );
+    const list = matching.filter(i => level === ALL || i.status === level);
     return list.sort((a, b) => {
       if (sortKey === 'size') return b.size_bytes - a.size_bytes;
       if (sortKey === 'age') {
@@ -226,490 +113,373 @@ export default function ReviewView({ scanPath, selectedModules, ignoredPaths, ma
       }
       return a.path.localeCompare(b.path);
     });
-  }, [inGroup, toolFilter, typeFilter, safetyFilter, ageFilter, query, sortKey]);
+  }, [matching, level, sortKey]);
 
-  const sections = useMemo(() => {
-    if (groupFilter !== 'ALL') return [[groupFilter, visible] as [string, CleanupItem[]]];
-    const map = new Map<string, CleanupItem[]>();
-    for (const i of visible) map.set(i.group, [...(map.get(i.group) ?? []), i]);
-    return [...map.entries()].sort((a, b) => sum(b[1]) - sum(a[1]));
-  }, [visible, groupFilter]);
-
+  const selected = useMemo(() => items.filter(i => selectedIds.has(i.id)), [items, selectedIds]);
+  const visibleIds = useMemo(() => new Set(visible.map(i => i.id)), [visible]);
+  const hiddenSelected = selected.filter(i => !visibleIds.has(i.id)).length;
+  const selectable = visible.filter(i => !i.blocked_by);
+  const allShown = selectable.length > 0 && selectable.every(i => selectedIds.has(i.id));
+  const forGood = deleteMode === 'permanent' ? selected.length : selected.filter(goesPermanent).length;
   const maxSize = visible.reduce((m, i) => Math.max(m, i.size_bytes), 1);
-  const selectedItems = items.filter(i => selectedIds.has(i.id));
-  const selectedBytes = sum(selectedItems);
-  const permanentCount = deleteMode === 'trash' ? selectedItems.filter(goesPermanent).length : 0;
-  const needsConfirm = selectedItems.some(i => i.status === 'DANGER');
-  const canStart = selectedItems.length > 0 && (!needsConfirm || confirmText === 'DELETE');
-  const safetyCounts = (['SAFE', 'REVIEW', 'DANGER'] as SafetyLevel[]).map(
-    s => [s, items.filter(i => i.status === s)] as const,
-  );
-  const filtersActive = groupFilter !== 'ALL' || typeFilter !== 'ALL' || safetyFilter !== 'ALL' || toolFilter !== 'ALL' || ageFilter !== 'ALL' || query !== '';
-
-  // ----- Actions -------------------------------------------------------------
-
-  const setSelection = (ids: string[], on: boolean) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      ids.forEach(id => (on ? next.add(id) : next.delete(id)));
-      return next;
-    });
-  };
-
-  const toggleItem = (item: CleanupItem) => {
-    if (item.blocked_by) return;
-    setSelection([item.id], !selectedIds.has(item.id));
-  };
-
-  const selectionState = (list: CleanupItem[]) => {
-    const selectable = list.filter(i => !i.blocked_by);
-    const n = selectable.filter(i => selectedIds.has(i.id)).length;
-    return { selectable, all: n > 0 && n === selectable.length, some: n > 0 && n < selectable.length };
-  };
-
-  const toggleList = (list: CleanupItem[]) => {
-    const { selectable, all } = selectionState(list);
-    setSelection(selectable.map(i => i.id), !all);
-  };
-
-  const handleIgnore = (item: CleanupItem) => {
-    onIgnore(item.path);
-    setItems(prev => prev.filter(i => i.id !== item.id));
-    setSelection([item.id], false);
-  };
-
-  const reveal = (item: CleanupItem) => {
-    invoke('reveal_item', { id: item.id }).catch(err => console.error(err));
-  };
+  const nowMs = Date.now();
+  const filtered = [level, tool, group, type, age].some(f => f !== ALL) || query !== '';
 
   const clearFilters = () => {
-    setGroupFilter('ALL');
-    setTypeFilter('ALL');
-    setSafetyFilter('ALL');
-    setToolFilter('ALL');
-    setAgeFilter('ALL');
+    [setLevel, setTool, setGroup, setType, setAge].forEach(set => set(ALL));
     setQuery('');
   };
 
-  const stopScan = () => {
-    setStopping(true);
-    invoke('cancel_scan').catch(err => console.error(err));
+  const toggle = (item: CleanupItem) => {
+    if (!item.blocked_by) select([item.id], !selectedIds.has(item.id));
   };
 
-  // ----- Render ---------------------------------------------------------------
+  const toolName = (id: string) => td(`module.${id}.title`, moduleTitle(id));
 
-  if (loading) {
-    const progress = measuring && measuring.total > 0
-      ? Math.max((measuring.done / measuring.total) * 100, 1.5)
-      : 0;
+  // ----- Scanning, or nothing to show --------------------------------------------
+
+  if (scan.scanning) {
+    const { phase, path, measuring } = scan.progress;
+    const part = measuring && measuring.total > 0 ? measuring.done / measuring.total : 0;
     return (
-      <div className="flex flex-col items-center justify-center h-full space-y-4">
-        <RefreshCw className="w-8 h-8 text-primary animate-spin opacity-60" />
-        <p className="text-sm text-on-surface/60">{phaseLabel ?? t('review.phaseInit')}…</p>
-        <p className="text-xs font-mono text-on-surface/40 max-w-md truncate" title={currentPath || scanPath}>
-          {tildePath(currentPath || scanPath)}
-        </p>
-        {measuring && (
-          <div className="w-full max-w-md space-y-1">
-            <div
-              className="h-2 rounded-full bg-surface-bright overflow-hidden"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={measuring.total}
-              aria-valuenow={measuring.done}
-            >
-              <div
-                className="h-full rounded-full bg-primary transition-[width] duration-300"
-                style={{ width: `${progress}%` }}
-              />
+      <>
+        <PageHeader title={t('review.pageTitle')} subtitle={t('review.scanning')} />
+        <div className="flex-1 grid place-items-center px-8 pb-14">
+          <div className="w-full max-w-md flex flex-col items-center gap-5 text-center">
+            <span className="scale-[1.9] my-7"><Orb level={Math.max(part, 0.12)} color="#10b981" /></span>
+            <div className="space-y-1 w-full" aria-live="polite">
+              <p className="text-[15px] font-semibold">{phase ?? t('review.phaseInit')}…</p>
+              <p className="font-mono text-xs text-muted truncate" dir="ltr" title={path || scanPath}>{tildePath(path || scanPath)}</p>
             </div>
-            <div className="flex justify-between text-xs text-on-surface/55 tabular-nums">
-              <span>{t('review.progress', { done: measuring.done, total: measuring.total })}</span>
-              <span>{formatBytes(measuring.bytes)}</span>
-            </div>
+            {measuring && (
+              <div className="w-full space-y-1.5">
+                <div
+                  className="h-2 rounded-full bg-fill overflow-hidden"
+                  role="progressbar" aria-valuemin={0} aria-valuemax={measuring.total} aria-valuenow={measuring.done}
+                >
+                  <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.max(part * 100, 1.5)}%` }} />
+                </div>
+                <div className="flex justify-between text-xs text-muted">
+                  <span>{t('review.progress', { done: num(measuring.done), total: num(measuring.total) })}</span>
+                  <span>{formatBytes(measuring.bytes)}</span>
+                </div>
+              </div>
+            )}
+            <button onClick={scan.stop} disabled={scan.stopping} className="btn">
+              <Square className="w-3.5 h-3.5" />
+              {scan.stopping ? t('review.stopping') : t('review.stop')}
+            </button>
           </div>
-        )}
-        <button
-          onClick={stopScan}
-          disabled={stopping}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg border border-outline text-sm font-medium hover:bg-surface-bright transition-colors disabled:opacity-50"
-        >
-          <Square className="w-3.5 h-3.5" />
-          {stopping ? t('review.stopping') : t('review.stop')}
-        </button>
-      </div>
+        </div>
+      </>
     );
   }
 
-  const allVisible = selectionState(visible);
-  const nowMs = Date.now();
+  if (items.length === 0) {
+    return (
+      <>
+        <PageHeader title={t('review.pageTitle')} subtitle={scan.doneKey ? undefined : t('review.notScanned')} />
+        <div className="flex-1 grid place-items-center px-8 pb-14">
+          <div className="flex flex-col items-center gap-4 text-center max-w-sm">
+            <ListChecks className="w-9 h-9 text-muted" strokeWidth={1.4} />
+            <p className={`text-sm ${scan.error ? 'text-error' : ''}`}>
+              {scan.error ? t('review.scanFailed', { error: scan.error })
+                : scan.doneKey ? t('review.nothingToClean')
+                : t('review.pickFolder')}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5">
+              {canScan && (
+                <button onClick={onScanAgain} className="btn"><RefreshCw className="w-3.5 h-3.5" />{t('review.scanAgain')}</button>
+              )}
+              <button onClick={onChangeScope} className="btn btn-primary">{t('review.goToScan')}</button>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // ----- Results -------------------------------------------------------------------
+
+  const shownTools = tools.slice(0, TOOL_BUTTONS);
+  const moreTools = tools.slice(TOOL_BUTTONS);
+  const ageOptions: Option<string>[] = [
+    { id: ALL, label: t('review.anyActivity') },
+    ...[30, 90, 180].map(n => ({ id: String(n), label: t('review.olderDays', { n }) })),
+    { id: '365', label: t('review.olderYear') },
+  ];
+  const sortOptions: Option<SortKey>[] = [
+    { id: 'size', label: t('review.sortSize') },
+    { id: 'name', label: t('review.sortName') },
+    { id: 'age', label: t('review.sortAge') },
+  ];
+  const moreSelected = moreTools.some(x => x.id === tool);
 
   return (
-    <div className="min-h-full flex flex-col justify-between">
-      <div className="max-w-6xl w-full mx-auto py-6 px-6 space-y-4 flex-1 pb-16">
-        {/* Summary */}
-        <section className="bg-surface-container border border-outline rounded-2xl p-6 flex flex-wrap items-center justify-between gap-6">
-          <div className="flex-1 min-w-[240px] space-y-1">
-            <h2 className="text-xl font-semibold tracking-tight">{t('review.title')}</h2>
-            <p className="text-sm text-on-surface/60">
-              {tn('review.summary', items.length, { size: formatBytes(sum(items)) })}
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2 text-xs">
-              {safetyCounts.map(([s, list]) => (
-                <span key={s} className="flex items-center gap-1.5 text-on-surface/70">
-                  <span className={`w-2 h-2 rounded-full ${SAFETY_STYLE[s].dot}`} />
-                  {t(SAFETY_STYLE[s].label)} {list.length} · {formatBytes(sum(list))}
-                </span>
-              ))}
-            </div>
-          </div>
+    <>
+      <PageHeader title={t('review.pageTitle')} subtitle={tn('review.found', items.length, { size: formatBytes(sum(items)) })}>
+        <label className="relative">
+          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted" />
+          <input
+            id="review-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('review.searchPlaceholder')}
+            aria-label={t('review.searchPlaceholder')}
+            className="field w-[230px] ps-9"
+          />
+        </label>
+        <button onClick={onScanAgain} className="btn"><RefreshCw className="w-3.5 h-3.5" />{t('review.scanAgain')}</button>
+      </PageHeader>
 
-          <div>
-            <button
-              onClick={() => setScanNonce(n => n + 1)}
-              className="flex items-center justify-center gap-2 px-5 py-2.5 border border-outline rounded-lg text-xs font-medium text-on-surface/70 hover:bg-surface-bright transition"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> {t('review.scanAgain')}
-            </button>
-          </div>
-
-          {scanError && (
-            <p className="basis-full text-sm text-error">
-              {t('review.scanFailed', { error: scanError })}{' '}
-              <button onClick={onChangeScope} className="underline">{t('review.changeScope')}</button>
-            </p>
-          )}
-        </section>
-
-        {/* Groups and Types (non-sticky, scrolls with page) */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Chip active={groupFilter === 'ALL'} onClick={() => { setGroupFilter('ALL'); setTypeFilter('ALL'); }}>
-              {t('review.all')} <span className="opacity-60 tabular-nums">{formatBytes(sum(items))}</span>
-            </Chip>
-            {groups.map(([g, list]) => (
-              <Chip key={g} active={groupFilter === g} onClick={() => { setGroupFilter(g); setTypeFilter('ALL'); }}>
-                {td(`group.${g}`, g)} <span className="opacity-60 tabular-nums">{list.length} · {formatBytes(sum(list))}</span>
-              </Chip>
-            ))}
-          </div>
-
-          {types.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                onClick={() => setTypeFilter('ALL')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap border transition-colors
-                  ${typeFilter === 'ALL' ? 'border-primary/50 bg-primary/10 text-primary' : 'border-transparent text-on-surface/60 hover:text-on-surface'}`}
-              >
-                {t('review.allTypes')}
-              </button>
-              {(showAllTypes ? types : types.slice(0, 8)).map(([t, list]) => (
-                <button
-                  key={t}
-                  onClick={() => setTypeFilter(t)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap border transition-colors
-                    ${typeFilter === t ? 'border-primary/50 bg-primary/10 text-primary' : 'border-transparent text-on-surface/60 hover:text-on-surface'}`}
-                >
-                  {t} <span className="opacity-60 tabular-nums">{formatBytes(sum(list))}</span>
-                </button>
-              ))}
-              {types.length > 8 && (
-                <button
-                  onClick={() => setShowAllTypes(prev => !prev)}
-                  className="px-2.5 py-1 rounded-md text-[11px] font-medium text-on-surface/60 hover:text-on-surface hover:bg-surface-bright border border-outline/50 transition-colors"
-                >
-                  {showAllTypes ? t('review.showLess') : t('review.moreTypes', { n: types.length - 8 })}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Sticky filters: single compact row */}
-        <section className="sticky top-0 z-10 bg-surface-dim/95 backdrop-blur border border-outline rounded-2xl p-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex rounded-lg border border-outline overflow-hidden text-xs shrink-0" role="group" aria-label={t('review.safetyLevel')}>
-              {(['ALL', 'SAFE', 'REVIEW', 'DANGER'] as SafetyFilter[]).map(s => (
-                <button
-                  key={s}
-                  onClick={() => setSafetyFilter(s)}
-                  className={`px-3 py-1.5 font-medium transition-colors flex items-center gap-1.5
-                    ${safetyFilter === s ? 'bg-on-surface text-surface' : 'bg-surface text-on-surface/70 hover:text-on-surface'}`}
-                >
-                  {s !== 'ALL' && <span className={`w-1.5 h-1.5 rounded-full ${SAFETY_STYLE[s].dot}`} />}
-                  {s === 'ALL' ? t('review.anyLevel') : t(SAFETY_STYLE[s].label)}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-on-surface/40" />
-              <input
-                id="review-search"
-                placeholder={t('review.searchPlaceholder')}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full bg-surface border border-outline rounded-lg ps-9 pe-3 py-1.5 text-xs outline-none focus:border-primary/60 placeholder:text-on-surface/40"
-              />
-            </div>
-
-            {toolOptions.length > 1 && (
-              <select
-                aria-label={t('review.tool')}
-                value={toolFilter}
-                onChange={(e) => setToolFilter(e.target.value)}
-                className="bg-surface border border-outline rounded-lg px-3 py-1.5 text-xs text-on-surface/70 outline-none focus:border-primary/60 shrink-0"
-              >
-                <option value="ALL">{t('review.allTools')}</option>
-                {toolOptions.map(tool => (
-                  <option key={tool.id} value={tool.id}>
-                    {td(`module.${tool.id}.title`, moduleTitle(tool.id))} · {tool.count} · {formatBytes(tool.size)}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <select
-              aria-label={t('review.activity')}
-              value={ageFilter}
-              onChange={(e) => setAgeFilter(e.target.value)}
-              className="bg-surface border border-outline rounded-lg px-3 py-1.5 text-xs text-on-surface/70 outline-none focus:border-primary/60 shrink-0"
-            >
-              <option value="ALL">{t('review.anyActivity')}</option>
-              <option value="30">{t('review.olderDays', { n: 30 })}</option>
-              <option value="90">{t('review.olderDays', { n: 90 })}</option>
-              <option value="180">{t('review.olderDays', { n: 180 })}</option>
-              <option value="365">{t('review.olderYear')}</option>
-            </select>
-
-            <button
-              onClick={() => setSortKey(k => (k === 'size' ? 'name' : k === 'name' ? 'age' : 'size'))}
-              className="flex items-center gap-1.5 px-3 py-1.5 border border-outline rounded-lg text-xs text-on-surface/70 hover:text-on-surface bg-surface shrink-0"
-            >
-              <ArrowDownWideNarrow className="w-3.5 h-3.5" />
-              {sortKey === 'size' ? t('review.sortSize') : sortKey === 'name' ? t('review.sortName') : t('review.sortAge')}
-            </button>
-
-            {filtersActive && (
-              <button onClick={clearFilters} className="flex items-center gap-1 text-xs text-on-surface/60 hover:text-on-surface shrink-0">
-                <X className="w-3.5 h-3.5" /> {t('review.clearFilters')}
-              </button>
-            )}
-          </div>
-        </section>
-
-        {/* List */}
-        <section className="bg-surface-container border border-outline rounded-2xl overflow-hidden">
-          <div className="flex items-center gap-3 px-4 py-3 border-b border-outline text-xs text-on-surface/70">
-            <Checkbox
-              checked={allVisible.all}
-              partial={allVisible.some}
-              disabled={allVisible.selectable.length === 0}
-              onClick={() => toggleList(visible)}
-              label={t('review.selectAllShown')}
-            />
-            <span className="font-medium">
-              {t('review.shown', { n: visible.length, size: formatBytes(sum(visible)) })}
-            </span>
-            <button
-              onClick={() => setSelection(visible.filter(i => i.status === 'SAFE' && !i.blocked_by).map(i => i.id), true)}
-              className="ms-auto flex items-center gap-1.5 text-primary hover:underline"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" /> {t('review.selectSafeShown')}
-            </button>
-            <button onClick={() => setSelection(visible.map(i => i.id), false)} className="hover:text-on-surface">
-              {t('review.clearSelection')}
-            </button>
-          </div>
-
-          {visible.length === 0 && (
-            <div className="p-10 text-center space-y-3">
-              <p className="text-sm text-on-surface/60">
-                {items.length === 0 ? t('review.nothingToClean') : t('review.noMatch')}
-              </p>
-              {items.length === 0 && !scanError && (
-                <button onClick={onChangeScope} className="text-xs text-primary hover:underline">{t('review.changeFolder')}</button>
-              )}
-              {filtersActive && (
-                <button onClick={clearFilters} className="text-xs text-primary hover:underline">{t('review.clearFilters')}</button>
-              )}
-            </div>
-          )}
-
-          {sections.map(([group, list]) => {
-            if (list.length === 0) return null;
-            const sel = selectionState(list);
-            const GroupIcon = groupIcon(group);
+      <div className="shrink-0 px-5 space-y-3 relative z-20">
+        <div className="grid grid-cols-3 gap-3" role="group" aria-label={t('review.safetyLevel')}>
+          {LEVELS.map(l => {
+            const list = matching.filter(i => i.status === l.id);
+            const picked = list.filter(i => selectedIds.has(i.id));
+            const on = level === l.id;
+            const total = sum(list);
             return (
-              <div key={group}>
-                {groupFilter === 'ALL' && (
-                  <div className="flex items-center gap-3 px-4 py-2 bg-surface-bright/60 border-b border-outline text-xs font-semibold text-on-surface/70">
-                    <Checkbox
-                      checked={sel.all}
-                      partial={sel.some}
-                      disabled={sel.selectable.length === 0}
-                      onClick={() => toggleList(list)}
-                      label={t('review.selectAllIn', { group: td(`group.${group}`, group) })}
-                    />
-                    <span className="flex items-center gap-2">
-                      <GroupIcon className="w-4 h-4 text-on-surface/50" />
-                      <span>{td(`group.${group}`, group)}</span>
-                    </span>
-                    <span className="ms-auto font-normal font-mono tabular-nums">{list.length} · {formatBytes(sum(list))}</span>
-                  </div>
-                )}
-
-                <ul className="divide-y divide-outline/60">
-                  {list.map(item => {
-                    const selected = selectedIds.has(item.id);
-                    const open = expanded.has(item.id);
-                    const style = SAFETY_STYLE[item.status];
-                    return (
-                      <li
-                        key={item.id}
-                        onClick={() => toggleItem(item)}
-                        className={`grid grid-cols-[auto_auto_minmax(0,1fr)_auto] gap-x-4 px-4 py-3 border-s-2 transition-colors
-                          ${selected ? 'border-s-on-surface/40 bg-surface-bright' : 'border-s-transparent hover:bg-surface-bright/50'}
-                          ${item.blocked_by ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-                      >
-                        <div className="pt-0.5">
-                          <Checkbox
-                            checked={selected}
-                            disabled={!!item.blocked_by}
-                            onClick={() => toggleItem(item)}
-                            label={t('review.select', { path: item.path })}
-                          />
-                        </div>
-
-                        <div className="pt-0.5">
-                          <BrandTile item={item} />
-                        </div>
-
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-2 min-w-0">
-                            {item.status === 'DANGER' && <AlertTriangle className="w-3.5 h-3.5 text-error shrink-0" />}
-                            {renderPathTitle(item.path)}
-                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-bright text-on-surface/70 whitespace-nowrap">{item.type}</span>
-                            {item.file_type && item.file_type !== item.type && (
-                              <span className="text-[11px] text-on-surface/50 whitespace-nowrap truncate">{item.file_type}</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] font-mono text-on-surface/50 truncate" dir="ltr" title={item.path}>
-                            {formatFullPath(item.path)}
-                          </div>
-                          <p className={`text-xs text-on-surface/60 leading-relaxed ${open ? '' : 'line-clamp-2'}`}>
-                            {item.description}
-                          </p>
-                          {item.last_active !== null && (
-                            <p className="text-[11px] text-on-surface/45">
-                              {t('review.lastActive', { age: formatAge(item.last_active, nowMs, { t, tn }) })}
-                            </p>
-                          )}
-                          {item.blocked_by && (
-                            <p className="flex items-center gap-1.5 text-xs font-medium text-error">
-                              <Lock className="w-3 h-3" /> {t('review.closeToRemove', { app: item.blocked_by })}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex flex-col items-end gap-1.5 min-w-[150px]">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-mono font-medium tabular-nums whitespace-nowrap">{formatBytes(item.size_bytes)}</span>
-                            <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded border ${style.badge}`}>
-                              {t(style.label)}
-                            </span>
-                          </div>
-                          <div className="w-full h-1 rounded-full bg-surface-bright overflow-hidden" aria-hidden>
-                            <div className={`h-full ${style.dot} opacity-70`} style={{ width: `${sizeBarWidth(item.size_bytes, maxSize)}%` }} />
-                          </div>
-                          <div className="flex items-center gap-0.5 text-on-surface/50" onClick={e => e.stopPropagation()}>
-                            {!item.path.includes('://') && (
-                              <button onClick={() => reveal(item)} title={t('review.showInFinder')} className="p-1.5 rounded-md hover:bg-surface-bright hover:text-on-surface">
-                                <FolderSearch className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            <button onClick={() => handleIgnore(item)} title={t('review.neverShow')} className="p-1.5 rounded-md hover:bg-surface-bright hover:text-error">
-                              <EyeOff className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => setExpanded(prev => { const n = new Set(prev); if (n.has(item.id)) n.delete(item.id); else n.add(item.id); return n; })}
-                              title={open ? t('review.lessDetail') : t('review.moreDetail')}
-                              aria-expanded={open}
-                              className="p-1.5 rounded-md hover:bg-surface-bright hover:text-on-surface"
-                            >
-                              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
-                            </button>
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
+              <button
+                key={l.id}
+                aria-pressed={on}
+                onClick={() => setLevel(on ? ALL : l.id)}
+                className={`glass h-[78px] rounded-[26px] ps-3.5 pe-4 flex items-center gap-3 text-start min-w-0 transition
+                  ${on ? 'outline-[2.5px] outline-current outline-offset-2' : ''} ${on ? l.text : ''}`}
+                style={{ background: `linear-gradient(120deg, color-mix(in srgb, ${l.color} 32%, transparent), color-mix(in srgb, ${l.color} 11%, transparent))` }}
+              >
+                <Orb level={total > 0 ? sum(picked) / total : 0} color={l.color} />
+                <span className="min-w-0">
+                  <span className={`block text-[13px] font-semibold ${l.text}`}>{t(l.label)}</span>
+                  <span className="block text-[22px] leading-[1.12] font-bold tracking-tight truncate text-on-surface">{formatBytes(total)}</span>
+                  <span className="block text-xs text-muted truncate">{t('review.selectedOf', { done: num(picked.length), total: num(list.length) })}</span>
+                </span>
+              </button>
             );
           })}
-        </section>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {tools.length > 1 && (
+            <div className="flex items-center gap-[3px] p-[2px] rounded-full bg-fill" role="group" aria-label={t('review.tool')}>
+              <button
+                aria-pressed={tool === ALL}
+                onClick={() => setTool(ALL)}
+                className={`h-[30px] px-3 rounded-full text-xs font-semibold ${tool === ALL ? 'bg-segment shadow-sm' : 'hover:bg-fill'}`}
+              >
+                {t('review.all')}
+              </button>
+              {shownTools.map(x => {
+                const def = moduleDef(x.id);
+                const Icon = def?.icon ?? ListChecks;
+                const on = tool === x.id;
+                const label = `${toolName(x.id)}, ${formatBytes(x.size)}`;
+                return (
+                  <button
+                    key={x.id}
+                    aria-pressed={on}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => setTool(on ? ALL : x.id)}
+                    className={`h-[30px] rounded-full flex items-center gap-1.5 text-xs font-semibold transition
+                      ${on ? 'bg-segment shadow-sm ps-[3px] pe-3' : `px-[3px] hover:bg-fill ${tool === ALL ? '' : 'opacity-55 hover:opacity-100'}`}`}
+                  >
+                    <span className="w-6 h-6 rounded-full grid place-items-center text-white" style={{ background: tileColor(def?.color ?? 'currentColor') }}>
+                      <Icon className="w-[13px] h-[13px]" />
+                    </span>
+                    {on && <span className="max-w-[120px] truncate">{toolName(x.id)}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {moreTools.length > 0 && (
+            <Dropdown
+              label={t('review.moreTools', { n: num(moreTools.length) })}
+              value={moreSelected ? tool : ALL}
+              isSet={moreSelected}
+              text={moreSelected ? toolName(tool) : `+${num(moreTools.length)}`}
+              options={[
+                { id: ALL, label: t('review.allTools') },
+                ...moreTools.map(x => ({ id: x.id, label: toolName(x.id), note: formatBytes(x.size) })),
+              ]}
+              onChange={setTool}
+            />
+          )}
+          <span className="flex-1" />
+          {groups.length > 1 && (
+            <Dropdown
+              label={t('review.group')} value={group} isSet={group !== ALL} onChange={setGroup}
+              options={[
+                { id: ALL, label: t('review.allGroups') },
+                ...groups.map(([g, list]) => ({ id: g, label: td(`group.${g}`, g), note: formatBytes(sum(list)) })),
+              ]}
+            />
+          )}
+          {types.length > 1 && (
+            <Dropdown
+              label={t('review.type')} value={type} isSet={type !== ALL} onChange={setType}
+              options={[
+                { id: ALL, label: t('review.allTypes') },
+                ...types.map(([x, list]) => ({ id: x, label: x, note: formatBytes(sum(list)) })),
+              ]}
+            />
+          )}
+          <Dropdown
+            label={t('review.activity')} value={age} isSet={age !== ALL} onChange={setAge} options={ageOptions}
+            text={age === ALL ? undefined : age === '365' ? t('review.overYear') : t('review.over', { n: age })}
+          />
+        </div>
+
+        <div className="flex items-center gap-4 h-8 px-1 text-xs text-muted">
+          <span className="flex-1 truncate" aria-live="polite">
+            {tn('review.shownCount', visible.length, { size: formatBytes(sum(visible)) })}
+          </span>
+          {scan.error && <span className="text-error truncate">{t('review.scanFailed', { error: scan.error })}</span>}
+          {filtered && <button onClick={clearFilters} className="link">{t('review.clearFilters')}</button>}
+          {selectable.length > 0 && (
+            <button onClick={() => select(selectable.map(i => i.id), !allShown)} className="link">
+              {allShown ? t('review.clearShown') : t('review.selectShown')}
+            </button>
+          )}
+          <Dropdown<SortKey> label={t('review.sort')} value={sortKey} isSet={sortKey !== 'size'} onChange={setSortKey} options={sortOptions} />
+        </div>
       </div>
 
-      {/* Fixed bottom action bar */}
-      {selectedItems.length > 0 && (
+      <div className="flex-1 min-h-0 relative">
+        <div className="fade-list absolute inset-0 overflow-y-auto px-3 pt-2 pb-24">
+          {visible.length === 0 && <p className="py-14 text-center text-sm text-muted">{t('review.noMatch')}</p>}
+          <ul className="space-y-1">
+            {visible.map(item => {
+              const on = selectedIds.has(item.id);
+              const open = expanded.has(item.id);
+              const l = levelOf(item.status);
+              const name = baseName(item.path);
+              const parent = isToolItem(item) ? undefined : item.path.split('/').filter(Boolean).slice(-2, -1)[0];
+              return (
+                <li
+                  key={item.id}
+                  onClick={() => toggle(item)}
+                  className={`group rounded-[18px] px-3 py-2 flex items-start gap-3 transition-colors ${on ? '' : 'hover:bg-card'}`}
+                  style={on ? { background: `color-mix(in srgb, ${l.color} 14%, transparent)` } : undefined}
+                >
+                  <span className="h-[38px] grid place-items-center">
+                    <Checkbox
+                      checked={on} disabled={!!item.blocked_by} onChange={() => toggle(item)}
+                      label={t('review.select', { path: item.path })}
+                    />
+                  </span>
+                  <BrandTile item={item} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-sm font-semibold truncate" dir="ltr" title={item.path}>
+                        {parent && <span className="font-normal text-muted">{parent} / </span>}{name}
+                      </span>
+                      <span
+                        className={`flex items-center gap-1 text-[11px] font-semibold px-2 py-px rounded-full whitespace-nowrap ${l.text}`}
+                        style={{ background: `color-mix(in srgb, ${l.color} 18%, transparent)` }}
+                      >
+                        {item.status === 'DANGER' && <AlertTriangle className="w-3 h-3" />}
+                        {t(l.label)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted truncate rtl:text-end" dir="ltr" title={item.path}>{tildePath(item.path)}</div>
+                    {item.blocked_by && (
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-error">
+                        <Lock className="w-3 h-3" /> {t('review.closeToRemove', { app: item.blocked_by })}
+                      </p>
+                    )}
+                    {open && <p className="selectable mt-1.5 text-xs leading-relaxed">{item.description}</p>}
+                  </div>
+
+                  <div className="w-[150px] shrink-0 self-center text-xs text-muted relative">
+                    <div className="group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity">
+                      <div className="truncate">{item.type}</div>
+                      {item.last_active !== null && <div className="truncate">{formatAge(item.last_active, nowMs, { t, tn })}</div>}
+                    </div>
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute inset-y-0 end-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity text-on-surface"
+                    >
+                      {!isToolItem(item) && (
+                        <button
+                          onClick={() => { invoke('reveal_item', { id: item.id }).catch(() => undefined); }}
+                          title={t('review.showInFinder')} aria-label={t('review.showInFinder')}
+                          className="p-2 rounded-full hover:bg-fill"
+                        >
+                          <FolderSearch className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => { onIgnore(item.path); scan.drop(item.id); }}
+                        title={t('review.neverShow')} aria-label={t('review.neverShow')}
+                        className="p-2 rounded-full hover:bg-fill"
+                      >
+                        <EyeOff className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setExpanded(prev => {
+                          const next = new Set(prev);
+                          if (!next.delete(item.id)) next.add(item.id);
+                          return next;
+                        })}
+                        aria-expanded={open}
+                        title={open ? t('review.lessDetail') : t('review.moreDetail')}
+                        aria-label={open ? t('review.lessDetail') : t('review.moreDetail')}
+                        className="p-2 rounded-full hover:bg-fill"
+                      >
+                        <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="w-[112px] shrink-0 self-center flex flex-col items-end gap-1.5">
+                    <span className="text-[15px] font-bold tracking-tight whitespace-nowrap">{formatBytes(item.size_bytes)}</span>
+                    <span aria-hidden className="w-full h-1.5 rounded-full bg-fill flex justify-end">
+                      <span className="h-full rounded-full" style={{ width: `${barWidth(item.size_bytes, maxSize)}%`, background: l.color }} />
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
         <aside
           aria-label={t('review.selectionActions')}
-          className="sticky bottom-0 z-20 bg-surface-container border-t border-outline shadow-lg"
+          className="glass absolute inset-x-3.5 bottom-3.5 rounded-[29px] ps-[22px] pe-2.5 py-2.5 flex items-center gap-2.5"
         >
-          <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div>
-                <span className="text-sm font-semibold text-on-surface">
-                  {tn('review.selected', selectedItems.length)}
-                </span>
-                <span className="mx-2 text-on-surface/40">·</span>
-                <span className="text-sm font-mono text-on-surface/80 tabular-nums">
-                  {formatBytes(selectedBytes)}
-                </span>
-              </div>
-              <button
-                onClick={() => setSelectedIds(new Set())}
-                className="text-xs text-on-surface/60 hover:text-on-surface underline transition-colors"
-              >
-                {t('review.clearSelection')}
-              </button>
-              {permanentCount > 0 && (
-                <span className="text-xs text-warning">
-                  {tn('review.permanent', permanentCount)}
-                </span>
-              )}
+          <div className="flex-1 min-w-0" aria-live="polite">
+            <div className="text-[15px] font-semibold truncate">
+              {selected.length > 0 ? t('review.bytesSelected', { size: formatBytes(sum(selected)) }) : t('review.nothingSelected')}
             </div>
-
-            <div className="flex items-center gap-3">
-              {needsConfirm && (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-error/40 bg-error/10 text-xs">
-                  <ShieldAlert className="w-4 h-4 text-error shrink-0" />
-                  <span className="text-error font-medium hidden sm:inline">
-                    {t('review.typeDelete')}
-                  </span>
-                  <input
-                    id="danger-confirm"
-                    value={confirmText}
-                    onChange={(e) => setConfirmText(e.target.value)}
-                    placeholder="DELETE"
-                    dir="ltr"
-                    className="w-28 bg-surface border border-error/40 rounded-md px-2 py-1 text-xs font-mono outline-none focus:border-error text-error placeholder:text-error/40"
-                  />
-                </div>
-              )}
-
-              <button
-                onClick={() => onStartCleaning(selectedItems)}
-                disabled={!canStart}
-                className="px-5 py-2.5 bg-on-surface text-surface rounded-lg font-medium text-sm hover:opacity-90 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {t('review.removeSelected')}
-              </button>
+            <div className="text-xs text-muted truncate">
+              {selected.length === 0 ? t('review.selectHint')
+                : forGood === selected.length ? tn('review.goodbye', selected.length)
+                : forGood === 0 ? tn('review.toTrash', selected.length)
+                : tn('review.mixed', selected.length, { permanent: num(forGood) })}
+              {hiddenSelected > 0 && `. ${tn('review.hiddenSelected', hiddenSelected)}`}
             </div>
           </div>
+          <button onClick={() => select(items.filter(isAutoSelectable).map(i => i.id), true)} className="btn h-[38px]">
+            {t('review.selectSafe')}
+          </button>
+          <button onClick={() => onConfirmingChange(true)} disabled={selected.length === 0} className="btn btn-primary h-[38px]">
+            <Trash2 className="w-4 h-4" />
+            {t('review.remove')}
+          </button>
         </aside>
+      </div>
+
+      {confirming && selected.length > 0 && (
+        <ConfirmSheet
+          items={selected}
+          deleteMode={deleteMode}
+          onCancel={() => onConfirmingChange(false)}
+          onConfirm={() => { onConfirmingChange(false); onStartCleaning(selected); }}
+        />
       )}
-    </div>
+    </>
   );
 }

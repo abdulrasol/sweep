@@ -62,8 +62,7 @@ export const files: Record<string, string> = {
     zero: 'لا محدد', one: 'محدد عنصر واحد', two: 'محدد عنصران',
     few: '{n} محددة', many: '{n} محددًا', other: '{n} محدد',
   }),
-  'large.selectedNote': ' · {size}. تُنقل إلى سلة المهملات؛ أفرغها لتحرير المساحة.',
+  'large.selectedNote': '{size}. تُنقل إلى سلة المهملات؛ أفرغها لتحرير المساحة.',
   'large.typeDelete': 'اكتب DELETE للتأكيد:',
-  'large.typeDeleteLabel': 'اكتب DELETE للتأكيد',
   'large.moveToTrash': 'انقل إلى السلة',
 };
