@@ -66,7 +66,7 @@ These rules live in the Rust engine, not just in the interface:
 
 ## What it cleans
 
-75 rules across 27 tools. Paths that don’t exist on your Mac are skipped. Click a group to expand it.
+More than 100 rules across more than 40 tools. Paths that don’t exist on your Mac are skipped. Click a group to expand it.
 
 <details>
 <summary><b>Inside your projects</b></summary>
@@ -151,6 +151,14 @@ These rules live in the Rust engine, not just in the interface:
 |  | Gradle caches | `~/.gradle/caches` | 🟡 Review |
 |  | Emulator images (AVD) | `~/.android/avd` | 🟡 Review |
 | **PHP** | Composer cache | `~/Library/Caches/composer` | 🟢 Safe |
+| **Compiler and lint caches** | sccache, ccache, golangci-lint | `~/Library/Caches/Mozilla.sccache …` | 🟢 Safe |
+|  | pre-commit environments, Trivy databases | `~/.cache/pre-commit …` | 🟡 Review |
+| **Kubernetes** | kubectl and Helm caches | `~/.kube/cache, ~/Library/Caches/helm` | 🟢 Safe |
+|  | minikube downloads | `~/.minikube/cache` | 🟡 Review |
+| **Kotlin/Native** | Compilers and libraries | `~/.konan` | 🟡 Review |
+| **Ivy, Coursier** | Dependencies | `~/.ivy2/cache, ~/Library/Caches/Coursier/v1` | 🟡 Review |
+| **Expo, Prisma, node-gyp, TypeScript** | Downloads | `~/.expo/ios-simulator-app-cache …` | 🟢 Safe |
+| **Ruby, pyenv, NuGet** | Downloaded packages and archives | `~/.bundle/cache, ~/.pyenv/cache, ~/.nuget/packages` | 🟢 Safe |
 | **Homebrew** | Old versions (brew cleanup) | `brew cleanup` | 🟡 Review |
 | **Docker** | Build cache (docker builder prune) | `docker builder prune` | 🟢 Safe |
 |  | Stopped containers, unused images | `docker container / image prune` | 🟡 Review |
@@ -202,6 +210,7 @@ These rules live in the Rust engine, not just in the interface:
 |  | Passwords, bookmarks, cookies and history are never touched |  | 🛡️ Never touched |
 | **Apps** | Discord, Spotify caches | `~/Library/…/discord/Cache` | 🟢 Safe |
 |  | Telegram media | `Telegram media folders` | 🟡 Review |
+|  | Adobe media cache | `~/Library/Application Support/Adobe/Common/Media Cache Files` | 🟡 Review |
 |  | Vagrant boxes | `~/.vagrant.d/boxes` | 🔴 Danger |
 
 </details>

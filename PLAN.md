@@ -72,6 +72,10 @@
 - [x] 2.21 كاشات تطبيقات App Store (الحاويات) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
 - [x] 2.22 ملفات نظام الآيفون والآيباد (IPSW) (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
 - [x] 2.23 مخرجات بناء لمشاريع أكثر (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.24 كاشات أدوات تطوير أكثر (متوسط) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [x] 2.25 المسار الصحيح لكاش Adobe (عالي) (أُنجزت 2026-12-31، بالاختبارات فقط)
+- [ ] 2.26 بقايا التطبيقات المحذوفة (عالي)
+- [ ] 2.27 نسخ محاكيات الاختبارات XCTestDevices (متوسط)
 
 **المرحلة 3: معمارية المحرك**
 
@@ -777,6 +781,28 @@ for e in WalkDir::new(p).follow_links(false) {
 **الحل (منفّذ):** قواعد مشاريع جديدة: `.build` (Swift) و `Carthage/Build` و `Pods` و `target` (Maven و sbt) و `.terraform/providers` ووحدة `more_languages` (Elixir و Zig و Haskell و Godot)، وإضافات لمشاريع Node (Nuxt و SvelteKit و Parcel و Angular و Turborepo) و Android (`.cxx`). كلها تمر بحماية git.
 **متروك عمداً:** `.terraform/terraform.tfstate` و `.turbo/config.json` (إعدادات)، و `.terragrunt-cache` (ممكن يحتوي state محلي)، و `Carthage/Checkouts` (كود).
 **متى نعتبرها خلصت:** الاختبارات تطلّع كل هدف بمستواه، وما تطلع نفس المجلدات بدون ملف المشروع، ولا `Pods` المرفوع على git.
+
+### 2.24 كاشات أدوات تطوير أكثر
+**المشكلة:** كاشات شائعة وكبيرة بدون قاعدة (مثل `~/.konan` و sccache)، وبطاقة .NET توعد بكاش NuGet بس القاعدة ما كانت موجودة للماك.
+**الحل (منفّذ):** ملف `tool_caches.rs`: sccache و ccache و golangci-lint و pre-commit و Trivy (وحدة `tool_caches`)، و Helm و kubectl و minikube (`devops`)، و Kotlin/Native (`android`)، و Ivy و Coursier (`java`)، و Expo و node-gyp و Prisma و TypeScript (`node`)، و Bundler و RubyGems و pyenv و NuGet. ملفات الدخول والإعدادات المجاورة (`~/.kube/config` و `~/.expo/state.json`...) محمية، ونسخ Java مال Coursier كذلك.
+**متى نعتبرها خلصت:** الاختبارات تطلّع كل كاش بمستواه، وما يطلع ولا ينمسح أي مسار محمي.
+**المصادر:** [sccache](https://github.com/mozilla/sccache/blob/main/docs/Local.md) · [Kotlin/Native](https://slack-chats.kotlinlang.org/t/27080030/any-issues-with-deleting-konan-folder-mine-is-currently-taki) · [pre-commit](https://github.com/pre-commit/pre-commit/blob/main/pre_commit/store.py) · [Expo](https://github.com/expo/expo/blob/main/packages/%40expo/cli/src/utils/downloadExpoGoAsync.ts)
+
+### 2.25 المسار الصحيح لكاش Adobe
+**المشكلة:** قاعدة Adobe على الماك تفحص `~/Library/Caches/Adobe/Common`، بينما Premiere و After Effects يخزنون الكاش بـ `~/Library/Application Support/Adobe/Common`، فالبطاقة ما كانت تطلّعه.
+**الحل (منفّذ):** قاعدتين Review للمجلدين `Media Cache Files` و `Media Cache`، ينقفلون لو Premiere أو After Effects شغّال. بقية `Common` (مثل قوالب المستخدم) ما تنعرض.
+**متى نعتبرها خلصت:** الاختبار يطلّع المجلدين بس.
+**المصدر:** [Adobe](https://community.adobe.com/questions-729/faq-how-to-clear-your-media-cache-in-premiere-pro-1361435)
+
+### 2.26 بقايا التطبيقات المحذوفة
+**المشكلة:** حذف تطبيق بسحبه للسلة يترك مجلداته بـ `~/Library/Application Support` و `Containers` و `Caches`.
+**الحل المقترح:** نقرأ معرّفات التطبيقات المثبتة من `Info.plist`، ونعرض المجلدات اللي ما الها تطبيق. الخطر: هذي المجلدات ممكن تحتوي بيانات المستخدم، والتطبيق ممكن يكون مثبت على قرص خارجي أو أداة سطر أوامر. لذلك كلها Danger وللسلة فقط.
+**متى نعتبرها خلصت:** اختبار: تطبيق مثبت بأي مكان معروف ما تطلع مجلداته أبداً.
+
+### 2.27 نسخ محاكيات الاختبارات XCTestDevices
+**المشكلة:** الاختبارات المتوازية بـ Xcode تترك نسخ محاكيات بـ `~/Library/Developer/XCTestDevices`.
+**ليش ما انعملت:** النسخ تتشارك نفس المساحة (APFS clones). [قياس منشور](https://backspace.tedydev.com/guides/xcode-simulators-disk-space/): 1.4 TB حسب `du` ومسحها ما حرر تقريباً شي. لازم أول نعرف نقيس المساحة الفعلية، وإلا نعرض رقم غلط. المسح يكون بـ `xcrun simctl --set testing delete all`.
+**متى نعتبرها خلصت:** الحجم المعروض يطابق المساحة اللي تتحرر فعلاً على ماك حقيقي.
 
 ## المرحلة 3: معمارية المحرك
 

@@ -41,6 +41,7 @@ mod simulators;
 mod system;
 #[cfg(all(test, unix))]
 mod test_util;
+mod tool_caches;
 mod versions;
 
 use native_commands::NativeCommand;
@@ -2077,7 +2078,8 @@ fn collect_global(env: &Env, enabled: &HashSet<&str>, out: &mut Vec<Candidate>) 
         .iter()
         .chain(ai_rules::ai_rules())
         .chain(editors::editor_rules())
-        .chain(browsers::rules());
+        .chain(browsers::rules())
+        .chain(tool_caches::rules());
     for rule in rules.filter(|r| enabled.contains(r.module)) {
         for path in expand(&env.home, rule.home_rel) {
             if rule.split_children {
@@ -2755,6 +2757,7 @@ pub fn protected_paths(home: &Path) -> Vec<PathBuf> {
     v.extend(editors::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(ai_models::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(browsers::PROTECTED.iter().map(|rel| home.join(rel)));
+    v.extend(tool_caches::PROTECTED.iter().map(|rel| home.join(rel)));
     // Compare against canonical forms too (/var -> /private/var on macOS).
     let canon: Vec<PathBuf> = v.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
     v.extend(canon);
