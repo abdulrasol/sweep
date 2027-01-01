@@ -1,4 +1,4 @@
-import { ScanSearch, ListChecks, HardDrive, History, FileSearch, Orbit, type LucideIcon } from 'lucide-react';
+import { ScanSearch, ListChecks, HardDrive, History, FileSearch, Orbit, MessagesSquare, PackageX, type LucideIcon } from 'lucide-react';
 import { formatBytes } from '../lib/tauri';
 import { useI18n, type MessageKey } from '../i18n';
 
@@ -26,6 +26,8 @@ const SECTIONS: { title: MessageKey; items: NavItem[] }[] = [
     title: 'nav.explore',
     items: [
       { id: 'large', label: 'nav.large', icon: FileSearch },
+      { id: 'chats', label: 'nav.chats', icon: MessagesSquare },
+      { id: 'uninstall', label: 'nav.uninstall', icon: PackageX },
       { id: 'map', label: 'nav.map', icon: Orbit },
       { id: 'history', label: 'nav.history', icon: History },
     ],

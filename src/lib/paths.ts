@@ -4,6 +4,9 @@ export const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
 /** Last part of a path. */
 export const baseName = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
+/** Keeps a name or path left to right inside Arabic text, so ".dart_tool" keeps its dot in front. */
+export const ltr = (text: string) => `\u2066${text}\u2069`;
+
 /** Folder a path is in. An address such as "docker://build-cache" is kept whole. */
 export const parentPath = (path: string) =>
   path.includes('://') ? path : tildePath(path.split('/').slice(0, -1).join('/') || '/');

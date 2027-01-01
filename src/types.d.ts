@@ -60,6 +60,31 @@ declare global {
     items: CleanupItem[];
   }
 
+  type ChatFileKind = 'Photo' | 'Video' | 'Audio' | 'Document' | 'Other';
+
+  /** Files a chat app keeps on this Mac (PLAN 4.23). `items` holds the largest of each kind. */
+  interface ChatFiles {
+    /** False when this Mac has no folder of the app. */
+    found: boolean;
+    kinds: { kind: ChatFileKind; count: number; bytes: number }[];
+    items: CleanupItem[];
+  }
+
+  /** An installed app with the files it keeps in the Library (PLAN 4.24). */
+  interface AppFiles {
+    id: string;
+    name: string;
+    version: string;
+    /** Already in the Trash; only its files are listed. */
+    in_trash: boolean;
+    blocked_by: string | null;
+    bytes: number;
+    /** The app first, then its files, largest first. */
+    items: CleanupItem[];
+    /** Folders Sweep keeps because they hold messages or browser profiles. */
+    kept: string[];
+  }
+
   /** Totals for one tool in the cleanup history (PLAN 4.5). */
   interface HistoryModule {
     module: string;
@@ -90,5 +115,5 @@ declare global {
     by_day: HistoryDay[];
   }
 
-  type View = 'scan' | 'review' | 'cleanup' | 'large' | 'map' | 'history';
+  type View = 'scan' | 'review' | 'cleanup' | 'large' | 'chats' | 'uninstall' | 'map' | 'history';
 }

@@ -133,6 +133,26 @@
     { group: "Projects", tool: "C++ / CMake", items: [
       ["CMake build folders", "build, cmake-build-debug, cmake-build-release", "S"]
     ]},
+    { group: "Projects", tool: "Swift, CocoaPods, Carthage", items: [
+      ["SwiftPM build, Pods", ".build, Pods", "S"],
+      ["Carthage builds", "Carthage/Build", "R"]
+    ]},
+    { group: "Projects", tool: "Web frameworks", items: [
+      ["Nuxt, SvelteKit, Parcel, Angular and Turborepo caches", ".nuxt, .svelte-kit, .parcel-cache, .angular/cache, .turbo/cache", "S"]
+    ]},
+    { group: "Projects", tool: "Maven, sbt", items: [
+      ["Build output", "target, project/target", "R"]
+    ]},
+    { group: "Projects", tool: "Terraform", items: [
+      ["Downloaded providers (state is never touched)", ".terraform/providers", "R"]
+    ]},
+    { group: "Projects", tool: "Elixir, Zig, Haskell", items: [
+      ["Build output", "_build, .zig-cache, dist-newstyle, .stack-work", "S"],
+      ["Elixir packages, Zig output", "deps, zig-out", "R"]
+    ]},
+    { group: "Projects", tool: "Godot", items: [
+      ["Import cache", ".godot", "R"]
+    ]},
     { group: "Projects", tool: "Unity", items: [
       ["Library, Temp, Obj, Logs", "<project>/Library …", "D"]
     ]},
@@ -156,6 +176,9 @@
     { group: "Apple", tool: "CocoaPods", items: [
       ["Download cache", "~/Library/Caches/CocoaPods", "S"],
       ["Spec repos", "~/.cocoapods/repos", "R"]
+    ]},
+    { group: "Apple", tool: "Device firmware", items: [
+      ["iPhone, iPad and Apple TV .ipsw files", "~/Library/iTunes/* Software Updates", "R"]
     ]},
     { group: "Apple", tool: "Device backups", items: [
       ["iPhone and iPad backups", "~/Library/Application Support/MobileSync/Backup", "D"]
@@ -189,6 +212,26 @@
     ]},
     { group: "Packages", tool: "PHP", items: [
       ["Composer cache", "~/Library/Caches/composer", "S"]
+    ]},
+    { group: "Packages", tool: "Compiler and lint caches", items: [
+      ["sccache, ccache, golangci-lint", "~/Library/Caches/Mozilla.sccache …", "S"],
+      ["pre-commit environments, Trivy databases", "~/.cache/pre-commit …", "R"]
+    ]},
+    { group: "Packages", tool: "Kubernetes", items: [
+      ["kubectl and Helm caches", "~/.kube/cache, ~/Library/Caches/helm", "S"],
+      ["minikube downloads", "~/.minikube/cache", "R"]
+    ]},
+    { group: "Packages", tool: "Kotlin/Native", items: [
+      ["Compilers and libraries", "~/.konan", "R"]
+    ]},
+    { group: "Packages", tool: "Ivy, Coursier", items: [
+      ["Dependencies", "~/.ivy2/cache, ~/Library/Caches/Coursier/v1", "R"]
+    ]},
+    { group: "Packages", tool: "Expo, Prisma, node-gyp, TypeScript", items: [
+      ["Downloads", "~/.expo/ios-simulator-app-cache …", "S"]
+    ]},
+    { group: "Packages", tool: "Ruby, pyenv, NuGet", items: [
+      ["Downloaded packages and archives", "~/.bundle/cache, ~/.pyenv/cache, ~/.nuget/packages", "S"]
     ]},
     { group: "Packages", tool: "Homebrew", items: [
       ["Old versions (brew cleanup)", "brew cleanup", "R"]
@@ -228,12 +271,26 @@
     { group: "System", tool: "macOS", items: [
       ["Your app logs and crash reports", "~/Library/Logs", "S"],
       ["App caches, one by one", "~/Library/Caches/*", "R"],
+      ["App Store app caches, one by one", "~/Library/Containers/*/Data/Library/Caches/*", "R"],
+      ["Shared caches of app groups", "~/Library/Group Containers/*/Library/Caches/*", "R"],
+      ["Temporary files App Store apps left behind, untouched for a day", "~/Library/Containers/*/Data/tmp/*", "R"],
+      ["Caches of any Electron app", "~/Library/Application Support/*/{Cache,Code Cache,GPUCache}", "R"],
       ["Trash", "~/.Trash", "R"],
       ["Old files in Downloads", "~/Downloads/*", "R"]
     ]},
+    { group: "System", tool: "Browsers", items: [
+      ["Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera caches", "~/Library/Caches/Google/Chrome …", "S"],
+      ["Chrome’s on-device AI model", "~/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel", "R"],
+      ["Passwords, bookmarks, cookies and history are never touched", "", "S", true]
+    ]},
     { group: "System", tool: "Apps", items: [
       ["Discord, Spotify caches", "~/Library/…/discord/Cache", "S"],
+      ["Signal cache", "~/Library/Application Support/Signal/Cache", "S"],
       ["Telegram media", "Telegram media folders", "R"],
+      ["Spotify songs, including offline downloads", "~/Library/Application Support/Spotify/PersistentCache/Storage", "R"],
+      ["WhatsApp media, moved to the Trash only", "~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/Message/Media", "D"],
+      ["WhatsApp, Telegram, Signal and Messages conversations", "", "S", true],
+      ["Adobe media cache", "~/Library/Application Support/Adobe/Common/Media Cache Files", "R"],
       ["Vagrant boxes", "~/.vagrant.d/boxes", "D"]
     ]}
   ];

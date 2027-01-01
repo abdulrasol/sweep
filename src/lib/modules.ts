@@ -51,10 +51,10 @@ export const GLOBAL_MODULES: ModuleDef[] = [
   { id: 'python', title: 'Python / Conda', icon: SiPython, color: '#3776AB', description: 'Conda environments (marked Danger), the Conda package cache, pip/uv/Poetry caches, and Python cache folders in projects.', review: true },
   { id: 'os', title: 'Vagrant', icon: SiVagrant, color: '#1563FF', description: 'Vagrant boxes, marked Danger.', review: true },
   { id: 'browsers', title: 'Web browsers', icon: SiGooglechrome, color: '#4285F4', description: 'Caches from Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera, plus the AI model Chrome downloads. Passwords, bookmarks and history are never touched.', review: true },
-  { id: 'social', title: 'Chat and media apps', icon: SiDiscord, color: '#5865F2', description: 'Telegram media, Discord and Spotify caches.', review: true },
+  { id: 'social', title: 'Chat and media apps', icon: SiDiscord, color: '#5865F2', description: 'WhatsApp and Telegram media, and Discord, Signal and Spotify caches.', review: true },
   { id: 'work_apps', title: 'Work apps', icon: SiSlack, color: '#4A154B', description: 'Caches from Slack, Zoom, Teams, Notion, Postman and Figma. Your sign-ins and messages are never touched.' },
   { id: 'adobe', title: 'Adobe', icon: HardDrive, color: '#FF3D00', description: 'After Effects and Premiere media cache.', review: true },
-  { id: 'os_system', title: 'App caches', icon: HardDrive, color: 'currentColor', description: 'Each cache folder over 10 MB in ~/Library/Caches and in App Store apps, listed for review.', review: true },
+  { id: 'os_system', title: 'App caches', icon: HardDrive, color: 'currentColor', description: 'Caches and old temporary files over 10 MB that any app leaves behind, listed for review.', review: true },
   { id: 'system', title: 'System', icon: HardDrive, color: 'currentColor', description: 'System logs, iPhone backups and firmware files, the Trash and old installers in Downloads. Backups are marked Danger. Downloads files are always Review.', review: true },
   { id: 'docker', title: 'Docker', icon: SiDocker, color: '#2496ED', description: 'Build cache, stopped containers and unused images through the docker CLI. Volumes are never touched.', review: true },
 ];
@@ -66,6 +66,8 @@ const TITLES = new Map(
 TITLES.set('large_files', 'Large files');
 TITLES.set('duplicates', 'Duplicate files');
 TITLES.set('disk_map', 'Disk map');
+TITLES.set('chat_files', 'Chat files');
+TITLES.set('uninstall', 'Uninstalled apps');
 
 /** Card title for a module id, or the id itself when it is unknown. */
 export function moduleTitle(id: string): string {

@@ -24,8 +24,10 @@ mod age;
 mod ai_models;
 mod ai_rules;
 mod android;
+mod apps;
 mod brew;
 mod browsers;
+pub mod chat_files;
 mod conda;
 mod containers;
 mod dart;
@@ -42,6 +44,7 @@ mod system;
 #[cfg(all(test, unix))]
 mod test_util;
 mod tool_caches;
+pub mod uninstall;
 mod versions;
 
 use native_commands::NativeCommand;
@@ -797,38 +800,6 @@ static GLOBAL_RULES: &[GlobalRule] = &[
         "AI Model Cache",
         Review,
         &[],
-    ),
-    g(
-        "social",
-        "Telegram Desktop Media",
-        "Library/Application Support/Telegram Desktop/tdata/user_data",
-        "Media Cache",
-        Review,
-        &["Telegram"],
-    ),
-    g(
-        "social",
-        "Telegram Media",
-        "Library/Group Containers/*.ru.keepcoder.Telegram/*/account-*/postbox/media",
-        "Media Cache",
-        Review,
-        &["Telegram"],
-    ),
-    g(
-        "social",
-        "Discord Cache",
-        "Library/Application Support/discord/Cache",
-        "App Cache",
-        Safe,
-        &["Discord"],
-    ),
-    g(
-        "social",
-        "Spotify Cache",
-        "Library/Caches/com.spotify.client",
-        "Media Cache",
-        Safe,
-        &["Spotify"],
     ),
     // Work apps (PLAN 2.18): caches only, never cookies, storage or sign-in data.
     g(
@@ -1922,6 +1893,10 @@ pub fn scan_directory_with_options(
     if (hooks.cancelled)() {
         return None;
     }
+    apps::collect(env, &enabled, &mut candidates);
+    if (hooks.cancelled)() {
+        return None;
+    }
 
     (hooks.progress)(ScanProgress::Phase {
         label: "Searching your projects".to_string(),
@@ -2079,7 +2054,8 @@ fn collect_global(env: &Env, enabled: &HashSet<&str>, out: &mut Vec<Candidate>) 
         .chain(ai_rules::ai_rules())
         .chain(editors::editor_rules())
         .chain(browsers::rules())
-        .chain(tool_caches::rules());
+        .chain(tool_caches::rules())
+        .chain(apps::rules());
     for rule in rules.filter(|r| enabled.contains(r.module)) {
         for path in expand(&env.home, rule.home_rel) {
             if rule.split_children {
@@ -2758,6 +2734,7 @@ pub fn protected_paths(home: &Path) -> Vec<PathBuf> {
     v.extend(ai_models::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(browsers::PROTECTED.iter().map(|rel| home.join(rel)));
     v.extend(tool_caches::PROTECTED.iter().map(|rel| home.join(rel)));
+    v.extend(apps::PROTECTED.iter().flat_map(|rel| expand(home, rel)));
     // Compare against canonical forms too (/var -> /private/var on macOS).
     let canon: Vec<PathBuf> = v.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
     v.extend(canon);
@@ -2978,14 +2955,37 @@ pub fn running_process_names() -> HashSet<String> {
     );
     let mut names = HashSet::new();
     for p in sys.processes().values() {
-        names.insert(p.name().to_lowercase());
+        names.insert(visible_name(p.name()));
         if let Some(exe) = p.exe() {
             if let Some(app) = bundle_name(&exe.to_string_lossy()) {
-                names.insert(app);
+                names.insert(visible_name(&app));
             }
         }
     }
     names
+}
+
+/// Lower-cased name without invisible text direction marks. WhatsApp's app name on the
+/// Mac starts with one, so a plain comparison would miss that it is running.
+fn visible_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, '\u{200e}' | '\u{200f}'))
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// The user's own files, and chat media that may have no other copy, only ever go to the
+/// Trash, whatever mode the UI sent.
+pub fn delete_mode_for(item: &CleanupItem, requested: DeleteMode) -> DeleteMode {
+    let own_files = matches!(
+        item.module.as_str(),
+        "large_files" | "duplicates" | "disk_map" | chat_files::MODULE | uninstall::MODULE
+    );
+    if own_files || item.category == apps::CHAT_MEDIA {
+        DeleteMode::TrashOnly
+    } else {
+        requested
+    }
 }
 
 pub fn blocking_app(item: &ScannedItem, running: &HashSet<String>) -> Option<&'static str> {

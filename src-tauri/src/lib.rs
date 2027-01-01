@@ -2,6 +2,7 @@ mod access;
 mod cleanup_engine;
 mod disk_map;
 mod history;
+mod preview;
 mod shell;
 
 use cleanup_engine::{CleanupItem, DeleteMode, Env, Removed, Safety, ScannedItem};
@@ -150,6 +151,128 @@ async fn find_large_files(
         .extend(found.into_iter().map(|s| (s.item.id.clone(), s)));
     add_search_roots(&mut guard, base);
     Ok(items)
+}
+
+/// One chat app's files for the UI.
+#[derive(serde::Serialize)]
+struct ChatFilesResult {
+    found: bool,
+    kinds: Vec<cleanup_engine::chat_files::KindTotal>,
+    items: Vec<CleanupItem>,
+}
+
+/// Photos, videos and documents a chat app keeps, largest first (PLAN 4.23). The UI names
+/// the app, never a folder.
+#[tauri::command]
+async fn list_chat_files(
+    store: State<'_, Mutex<ScanStore>>,
+    control: State<'_, ScanControl>,
+    app: String,
+    older_than_days: u32,
+) -> Result<ChatFilesResult, String> {
+    use cleanup_engine::chat_files::{chat_files, ChatApp};
+    let app = ChatApp::parse(&app).ok_or("Unknown app.")?;
+    let home = dirs::home_dir().ok_or("Cannot find your home folder.")?;
+    let changed_before =
+        (older_than_days > 0).then(|| history::now_secs() - i64::from(older_than_days) * 86_400);
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = control.0.lock().map_err(lock_err)?;
+        *guard = cancelled.clone();
+    }
+    let search_home = home.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let progress = |_: cleanup_engine::ScanProgress| {};
+        let hooks = cleanup_engine::ScanHooks {
+            cancelled: &|| cancelled.load(Ordering::Relaxed),
+            progress: &progress,
+        };
+        chat_files(&search_home, app, changed_before, &hooks)
+    })
+    .await
+    .map_err(|e| format!("Search failed: {e}"))??
+    .ok_or("Search cancelled.")?;
+
+    let items = result.items.iter().map(|s| s.item.clone()).collect();
+    let mut guard = store.lock().map_err(lock_err)?;
+    guard.items.retain(|_, v| v.item.module != "chat_files");
+    guard
+        .items
+        .extend(result.items.into_iter().map(|s| (s.item.id.clone(), s)));
+    add_search_roots(&mut guard, home);
+    Ok(ChatFilesResult {
+        found: result.found,
+        kinds: result.kinds,
+        items,
+    })
+}
+
+/// Installed apps with the files each one keeps in the Library (PLAN 4.24).
+#[tauri::command]
+async fn list_apps(
+    app: tauri::AppHandle,
+    store: State<'_, Mutex<ScanStore>>,
+    control: State<'_, ScanControl>,
+) -> Result<Vec<cleanup_engine::uninstall::AppFiles>, String> {
+    use cleanup_engine::uninstall::{apps_with_files, Places};
+    let home = dirs::home_dir().ok_or("Cannot find your home folder.")?;
+    let own_id = app.config().identifier.clone();
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    {
+        let mut guard = control.0.lock().map_err(lock_err)?;
+        *guard = cancelled.clone();
+    }
+    let (apps, items) = tauri::async_runtime::spawn_blocking(move || {
+        apps_with_files(
+            &Places::of_this_mac(&home),
+            &own_id,
+            &cleanup_engine::protected_paths(&home),
+            &cleanup_engine::running_process_names(),
+            &|| cancelled.load(Ordering::Relaxed),
+        )
+    })
+    .await
+    .map_err(|e| format!("Search failed: {e}"))?
+    .ok_or("Search cancelled.")?;
+
+    let mut guard = store.lock().map_err(lock_err)?;
+    guard.items.retain(|_, v| v.item.module != "uninstall");
+    guard
+        .items
+        .extend(items.into_iter().map(|s| (s.item.id.clone(), s)));
+    // The apps themselves are outside the home folder. Only listed items can be removed.
+    add_search_roots(&mut guard, PathBuf::from("/Applications"));
+    Ok(apps)
+}
+
+fn listed_path(store: &Mutex<ScanStore>, id: &str) -> Result<PathBuf, String> {
+    let guard = store.lock().map_err(lock_err)?;
+    guard
+        .items
+        .get(id)
+        .map(|s| PathBuf::from(&s.item.path))
+        .ok_or_else(|| "This item is not part of the last scan. Scan again.".to_string())
+}
+
+/// A picture of a listed file, as raw image bytes (PLAN 4.23).
+#[tauri::command]
+async fn item_thumbnail(
+    store: State<'_, Mutex<ScanStore>>,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let path = listed_path(&store, &id)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || preview::thumbnail(&path))
+        .await
+        .map_err(|e| format!("Preview failed: {e}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Show a listed file in Quick Look (PLAN 4.23).
+#[tauri::command]
+fn quick_look_item(store: State<'_, Mutex<ScanStore>>, id: String) -> Result<(), String> {
+    preview::quick_look(&listed_path(&store, &id)?)
 }
 
 /// The folder a large-file or duplicate search runs in: the home folder when `path` is empty.
@@ -397,15 +520,7 @@ async fn cleanup_item(
             .ok_or("This item is not part of the last scan, or is already being removed.")?;
         (item, guard.allowed_roots.clone(), guard.generation)
     };
-    // The user's own files only ever go to the Trash, whatever mode the UI sent.
-    let mode = if matches!(
-        item.item.module.as_str(),
-        "large_files" | "duplicates" | "disk_map"
-    ) {
-        DeleteMode::TrashOnly
-    } else {
-        mode
-    };
+    let mode = cleanup_engine::delete_mode_for(&item.item, mode);
 
     let item_for_task = item.clone();
     let result: Result<Removed, RemovalFailure> = tauri::async_runtime::spawn_blocking(move || {
@@ -713,6 +828,10 @@ pub fn run() {
             cancel_scan,
             find_large_files,
             find_duplicates,
+            list_chat_files,
+            list_apps,
+            item_thumbnail,
+            quick_look_item,
             get_disk_map,
             register_map_items,
             cleanup_item,
