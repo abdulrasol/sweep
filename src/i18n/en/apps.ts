@@ -1,7 +1,7 @@
 export const apps = {
-  'apps.title': 'Apps',
+  'chat.title': 'Chat files',
+  'uninstall.title': 'Uninstall apps',
   'apps.subtitle': 'Sweep only moves these to the Trash, after you confirm.',
-  'apps.uninstall': 'Uninstall apps',
   'apps.fullAccess': 'Open Privacy Settings',
   'apps.tryAgain': 'Try again',
 

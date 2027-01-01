@@ -115,5 +115,5 @@ declare global {
     by_day: HistoryDay[];
   }
 
-  type View = 'scan' | 'review' | 'cleanup' | 'large' | 'apps' | 'map' | 'history';
+  type View = 'scan' | 'review' | 'cleanup' | 'large' | 'chats' | 'uninstall' | 'map' | 'history';
 }

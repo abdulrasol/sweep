@@ -9,7 +9,8 @@ import SettingsView from './views/SettingsView';
 import AboutView from './views/AboutView';
 import HistoryView from './views/HistoryView';
 import LargeFilesView from './views/LargeFilesView';
-import AppsView from './views/AppsView';
+import ChatFilesView from './views/ChatFilesView';
+import UninstallView from './views/UninstallView';
 import DiskMapView from './views/DiskMapView';
 import { invoke, openExternal } from './lib/tauri';
 import { applyAppearance, savedAccent, savedTheme, type Theme } from './lib/appearance';
@@ -190,7 +191,7 @@ export default function App() {
     if (action === 'updates') { setSheet('about'); runUpdateCheck(false); return; }
     setSheet(null);
     switch (action) {
-      case 'scan': case 'review': case 'large': case 'apps': case 'map': case 'history':
+      case 'scan': case 'review': case 'large': case 'chats': case 'uninstall': case 'map': case 'history':
         navigate(action);
         break;
       case 'choose-folder':
@@ -269,8 +270,10 @@ export default function App() {
         );
       case 'large':
         return <LargeFilesView scanPath={scanPath} ignoredPaths={ignoredPaths} onStartCleaning={startCleaning} />;
-      case 'apps':
-        return <AppsView onStartCleaning={startCleaning} />;
+      case 'chats':
+        return <ChatFilesView onStartCleaning={startCleaning} />;
+      case 'uninstall':
+        return <UninstallView onStartCleaning={startCleaning} />;
       case 'map':
         return (
           <DiskMapView

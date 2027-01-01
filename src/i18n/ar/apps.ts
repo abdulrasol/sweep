@@ -1,9 +1,9 @@
 import { arPlural } from '../plural';
 
 export const apps: Record<string, string> = {
-  'apps.title': 'التطبيقات',
+  'chat.title': 'ملفات المحادثات',
+  'uninstall.title': 'إزالة التطبيقات',
   'apps.subtitle': 'هذه ملفاتك الشخصية، لذلك ينقلها Sweep إلى سلة المهملات فقط ويطلب تأكيدك.',
-  'apps.uninstall': 'إزالة التطبيقات',
   'apps.fullAccess': 'افتح إعدادات الخصوصية',
   'apps.tryAgain': 'حاول مرة أخرى',
 

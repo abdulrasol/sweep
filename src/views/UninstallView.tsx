@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppWindow, ChevronDown, Loader2, ShieldCheck } from 'lucide-react';
-import { invoke, formatBytes } from '../../lib/tauri';
-import { ltr, tildePath } from '../../lib/paths';
-import { useI18n, type MessageKey } from '../../i18n';
-import { Checkbox } from '../../components/ui';
-import Thumbnail from '../../components/Thumbnail';
-import TrashBar from '../../components/TrashBar';
-import LoadError from './LoadError';
+import { invoke, formatBytes } from '../lib/tauri';
+import { ltr, tildePath } from '../lib/paths';
+import { useI18n, type MessageKey } from '../i18n';
+import { Checkbox, PageHeader } from '../components/ui';
+import Thumbnail from '../components/Thumbnail';
+import TrashBar from '../components/TrashBar';
+import LoadError from './apps/LoadError';
 
-/** Installed apps, each with the files it keeps in the Library. */
-export default function Uninstall({ onStartCleaning }: { onStartCleaning: (items: CleanupItem[]) => void }) {
+/** Installed apps, each with the files it keeps in the Library (PLAN 4.24). */
+export default function UninstallView({ onStartCleaning }: { onStartCleaning: (items: CleanupItem[]) => void }) {
   const { t, tn } = useI18n();
   const [apps, setApps] = useState<AppFiles[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +51,7 @@ export default function Uninstall({ onStartCleaning }: { onStartCleaning: (items
 
   return (
     <>
+      <PageHeader title={t('uninstall.title')} subtitle={t('apps.subtitle')} />
       <div className="flex-1 overflow-y-auto px-5 pb-5 space-y-4">
         <p className="text-[13px] text-muted">{t('uninstall.intro')}</p>
         {error && <LoadError error={error} onRetry={load} />}
