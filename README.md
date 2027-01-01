@@ -42,6 +42,11 @@ Sweep finds those leftovers in one scan and cleans them without ever risking you
 2. **Review.** Results are grouped by tool and labelled **Safe**, **Review** or **Danger**, with a note on what happens if you remove each one. Pick exactly what you want.
 3. **Clean.** Items go to the Trash, or are deleted permanently if you prefer. Where a tool has its own cleanup command (`xcrun simctl`, `brew cleanup`, `docker prune`, `go clean`, `pnpm store prune`…), Sweep runs that instead.
 
+### Also in the app
+
+- **Chat files:** photos, videos, documents and audio from WhatsApp and your Telegram downloads, the largest first, with previews. Trash only; messages are never touched.
+- **Uninstall apps:** removes an app together with the data, caches and settings it keeps in `~/Library`. Trash only; folders with conversations or browser profiles are kept.
+
 ## Safety levels
 
 | Level | Meaning | Examples |

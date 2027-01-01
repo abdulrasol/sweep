@@ -27,6 +27,8 @@
 
 - Large files and duplicates: finds big forgotten files and exact copies. They only go to the Trash, and at least one copy always stays.
 - Disk map: folders as bubbles sized by space, with the part that is safe to clean in green.
+- Chat files: WhatsApp media and Telegram downloads by type, largest first, with previews. Trash only; messages are never touched.
+- Uninstall apps: removes an app with the data, caches and settings it keeps in ~/Library. Trash only; folders with conversations or browser profiles are kept.
 - Menu bar panel: free space and quick links. It only opens Sweep and never removes anything itself.
 - History: how much space was freed. It saves sizes and tool names, never file paths.
 - Languages: English and Arabic (right to left).
